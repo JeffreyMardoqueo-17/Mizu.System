@@ -54,8 +54,8 @@ const navSections: NavSection[] = [
     title: "Gestion",
     icon: Users,
     items: [
-      { title: "Socios", url: "/dashboard/partners" },
-      { title: "Proyectos", url: "/dashboard/projects" },
+      { title: "Socios", url: "/partners" },
+      { title: "Proyectos", url: "/projects" },
     ],
   },
   {
