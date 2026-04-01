@@ -3,10 +3,19 @@ import type {
   LoginDto,
   LoginResponseDto,
   TenantUsuarioRegistroDto,
-  RefreshTokenRequestDto,
   RegisterTenantResponse,
   UserInfo
 } from '../types/auth';
+
+export const AUTH_STORAGE_EVENT = "mizu-auth-storage-change";
+
+const STORAGE_KEY = "mizu_user_info";
+
+function notifyAuthStorageChange() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_STORAGE_EVENT));
+  }
+}
 
 class AuthService {
   async login(credentials: LoginDto): Promise<UserInfo> {
@@ -22,7 +31,8 @@ class AuthService {
     };
 
     if (typeof window !== 'undefined') {
-      localStorage.setItem('mizu_user_info', JSON.stringify(userInfo));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(userInfo));
+      notifyAuthStorageChange();
     }
 
     return userInfo;
@@ -39,7 +49,7 @@ class AuthService {
   async logout(): Promise<void> {
     try {
       if (typeof window !== 'undefined') {
-        const stored = localStorage.getItem('mizu_user_info');
+        const stored = localStorage.getItem(STORAGE_KEY);
         if (stored) {
           const userInfo: UserInfo = JSON.parse(stored);
           await apiClient.post('/auth/logout', { refreshToken: userInfo.refreshToken });
@@ -48,7 +58,8 @@ class AuthService {
     } catch {
     } finally {
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('mizu_user_info');
+        localStorage.removeItem(STORAGE_KEY);
+        notifyAuthStorageChange();
       }
     }
   }
@@ -56,7 +67,7 @@ class AuthService {
   checkAuth(): boolean {
     if (typeof window === 'undefined') return false;
     
-    const stored = localStorage.getItem('mizu_user_info');
+    const stored = localStorage.getItem(STORAGE_KEY);
     if (!stored) return false;
     
     try {
@@ -70,7 +81,7 @@ class AuthService {
   getUser(): UserInfo | null {
     if (typeof window === 'undefined') return null;
     
-    const stored = localStorage.getItem('mizu_user_info');
+    const stored = localStorage.getItem(STORAGE_KEY);
     if (!stored) return null;
     
     try {
