@@ -178,6 +178,20 @@ export default function RegisterPage() {
           direccion: formData.direccion,
           password: formData.password,
         },
+        configuracionInicial: {
+          moneda: "USD",
+          limiteConsumoFijo: 35,
+          precioConsumoFijo: 3,
+          tramosConsumo: [
+            { desdeM3: 35, hastaM3: 45, cargo: 0.5, modoCobro: "fijo_por_rango" },
+            { desdeM3: 45, hastaM3: 55, cargo: 0.5, modoCobro: "fijo_por_rango" },
+            { desdeM3: 55, hastaM3: 65, cargo: 0.5, modoCobro: "fijo_por_rango" },
+            { desdeM3: 65, hastaM3: null, cargo: 1, modoCobro: "por_m3" },
+          ],
+          multaRetraso: 2,
+          multaNoAsistirReunion: 5,
+          multaNoAsistirTrabajo: 10,
+        },
       });
 
       showToast("success", "Cuenta creada exitosamente");

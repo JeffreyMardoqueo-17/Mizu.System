@@ -13,7 +13,7 @@ export function FloatingToaster() {
   }
 
   return (
-    <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-[min(420px,calc(100vw-2rem))] flex-col gap-2">
+    <div className="pointer-events-none fixed bottom-4 left-4 z-50 flex w-[min(420px,calc(100vw-2rem))] flex-col gap-2">
       {toasts.map((toast) => (
         <div
           key={toast.id}

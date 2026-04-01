@@ -3,9 +3,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 import { ThemeProvider } from "@/components/theme-provider";
-import { FloatingToaster } from "@/components/components/floating-toaster";
+import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ToastProvider } from "@/lib/hooks/toast-context";
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
 
@@ -60,10 +59,8 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <TooltipProvider>
-            <ToastProvider>
-              {children}
-              <FloatingToaster />
-            </ToastProvider>
+            {children}
+            <Toaster position="bottom-left" richColors closeButton />
           </TooltipProvider>
         </ThemeProvider>
       </body>

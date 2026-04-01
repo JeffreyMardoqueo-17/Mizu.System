@@ -288,4 +288,29 @@
     border-color: var(--primary);
     border-top-color: transparent;
   }
+
+  .cn-toast {
+    border-width: 1px;
+    backdrop-filter: blur(4px);
+  }
+
+  .cn-toast-success {
+    border-color: color-mix(in oklab, oklch(0.67 0.14 150) 35%, var(--border));
+    background: color-mix(in oklab, oklch(0.97 0.03 155) 55%, var(--popover));
+  }
+
+  .cn-toast-info {
+    border-color: color-mix(in oklab, oklch(0.66 0.09 235) 32%, var(--border));
+    background: color-mix(in oklab, oklch(0.96 0.02 235) 50%, var(--popover));
+  }
+
+  .cn-toast-warning {
+    border-color: color-mix(in oklab, oklch(0.74 0.16 85) 35%, var(--border));
+    background: color-mix(in oklab, oklch(0.97 0.03 92) 52%, var(--popover));
+  }
+
+  .cn-toast-error {
+    border-color: color-mix(in oklab, oklch(0.64 0.2 28) 35%, var(--border));
+    background: color-mix(in oklab, oklch(0.96 0.02 28) 52%, var(--popover));
+  }
 }

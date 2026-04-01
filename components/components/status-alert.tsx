@@ -47,7 +47,7 @@ export function StatusAlert({ type, message, className }: StatusAlertProps) {
   const Icon = config.icon;
 
   return (
-    <Alert variant={config.variant} className={cn("rounded-2xl", config.className, className)}>
+    <Alert variant={config.variant} className={cn("rounded-sm", config.className, className)}>
       <Icon className="size-4" />
       <AlertDescription>{message}</AlertDescription>
     </Alert>

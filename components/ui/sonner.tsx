@@ -1,5 +1,6 @@
 "use client"
 
+import type { CSSProperties } from "react"
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -40,6 +41,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast",
+          success: "cn-toast-success",
+          info: "cn-toast-info",
+          warning: "cn-toast-warning",
+          error: "cn-toast-error",
         },
       }}
       {...props}
