@@ -1,18 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-
 import {
-  LayoutDashboard,
-  Users,
-  Settings,
   Activity,
   ChevronRight,
-  LogOut,
   Droplets,
+  LayoutDashboard,
+  LogOut,
+  Settings,
+  Users,
 } from "lucide-react";
 
 import {
@@ -23,8 +21,8 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuItem,
   SidebarMenuButton,
+  SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
@@ -53,11 +51,11 @@ const navSections: NavSection[] = [
     ],
   },
   {
-    title: "Gestión",
+    title: "Gestion",
     icon: Users,
     items: [
-      { title: "Socios", url: "/dashboard/partners" },
-      { title: "Proyectos", url: "/dashboard/projects" },
+      { title: "Socios", url: "/partners" },
+      { title: "Proyectos", url: "/projects" },
     ],
   },
   {
@@ -72,7 +70,7 @@ const navSections: NavSection[] = [
 ];
 
 const secondaryItems: Array<{ title: string; url: string; icon: typeof Settings }> = [
-  { title: "Configuración", url: "/dashboard/settings", icon: Settings },
+  { title: "Configuracion", url: "/dashboard/settings", icon: Settings },
 ];
 
 export function AppSidebar() {
@@ -96,33 +94,31 @@ export function AppSidebar() {
   };
 
   return (
-    <Sidebar collapsible="icon" variant="inset">
-      {/* HEADER */}
-      <SidebarHeader>
+    <Sidebar collapsible="icon" variant="sidebar" className="border-sidebar-border">
+      <SidebarHeader className="border-b border-sidebar-border px-2 py-3">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild className="h-10">
-              <Link href="/dashboard">
-                <div className="w-8 h-8 rounded-lg water-gradient flex items-center justify-center">
-                  <Droplets className="size-4 text-white" />
+            <SidebarMenuButton asChild className="h-auto rounded-sm px-2 py-2">
+              <Link href="/dashboard" className="items-center gap-3">
+                <div className="brand-gradient flex size-8 items-center justify-center rounded-sm">
+                  <Droplets className="size-4 text-primary-foreground" />
                 </div>
-                <span className="font-semibold text-base">Mizu</span>
+                <div className="grid min-w-0 gap-0 leading-tight">
+                  <span className="truncate text-sm font-semibold text-sidebar-foreground">Mizu</span>
+                  <span className="truncate text-[11px] text-sidebar-foreground/65">Sistema operativo</span>
+                </div>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarSeparator />
-
-      {/* MAIN NAV */}
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Navegación</SidebarGroupLabel>
+        <SidebarGroup className="pt-3">
+          <SidebarGroupLabel>Navegacion</SidebarGroupLabel>
           <SidebarMenu>
             {navSections.map((section) => {
-              const subItems = section.items;
-              const sectionActive = subItems.some((subItem) => isPathActive(subItem.url));
+              const sectionActive = section.items.some((subItem) => isPathActive(subItem.url));
               const isOpen = openSections[section.title] ?? sectionActive;
 
               return (
@@ -130,6 +126,7 @@ export function AppSidebar() {
                   <SidebarMenuButton
                     isActive={sectionActive}
                     tooltip={section.title}
+                    className="rounded-sm"
                     onClick={() =>
                       setOpenSections((prev) => ({
                         ...prev,
@@ -142,10 +139,11 @@ export function AppSidebar() {
                     <ChevronRight className={`ml-auto size-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
                   </SidebarMenuButton>
 
-                  {isOpen && (
+                  {isOpen ? (
                     <SidebarMenuSub>
-                      {subItems.map((subItem) => {
+                      {section.items.map((subItem) => {
                         const isActive = isPathActive(subItem.url);
+
                         return (
                           <SidebarMenuSubItem key={`${section.title}-${subItem.title}`}>
                             <SidebarMenuSubButton asChild isActive={isActive}>
@@ -157,43 +155,47 @@ export function AppSidebar() {
                         );
                       })}
                     </SidebarMenuSub>
-                  )}
+                  ) : null}
                 </SidebarMenuItem>
               );
             })}
           </SidebarMenu>
         </SidebarGroup>
 
-        <div className="mt-auto">
-          <SidebarSeparator />
-          <SidebarGroup>
-            <SidebarGroupLabel>Sistema</SidebarGroupLabel>
-            <SidebarMenu>
-              {secondaryItems.map((item) => {
-                const isActive = isPathActive(item.url);
-                return (
-                  <SidebarMenuItem key={item.url}>
-                    <SidebarMenuButton asChild isActive={isActive} tooltip={item.title}>
-                      <Link href={item.url}>
-                        <item.icon className="size-4" />
-                        <span>{item.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroup>
-        </div>
+        <SidebarSeparator />
+
+        <SidebarGroup className="pt-3">
+          <SidebarGroupLabel>Sistema</SidebarGroupLabel>
+          <SidebarMenu>
+            {secondaryItems.map((item) => {
+              const isActive = isPathActive(item.url);
+
+              return (
+                <SidebarMenuItem key={item.url}>
+                  <SidebarMenuButton asChild isActive={isActive} tooltip={item.title} className="rounded-sm">
+                    <Link href={item.url}>
+                      <item.icon className="size-4" />
+                      <span>{item.title}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </SidebarGroup>
       </SidebarContent>
 
-      {/* FOOTER */}
-      <SidebarFooter>
+      <SidebarFooter className="border-t border-sidebar-border px-2 py-3">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Cerrar sesión" onClick={handleLogout} disabled={loggingOut}>
+            <SidebarMenuButton
+              tooltip="Cerrar sesion"
+              className="rounded-sm"
+              onClick={handleLogout}
+              disabled={loggingOut}
+            >
               <LogOut className="size-4" />
-              <span>{loggingOut ? "Cerrando..." : "Cerrar sesión"}</span>
+              <span>{loggingOut ? "Cerrando..." : "Cerrar sesion"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

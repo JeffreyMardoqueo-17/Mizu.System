@@ -1,7 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
+
 import { authService } from "@/lib/services/auth";
 import type { User } from "@/lib/types/auth";
 
@@ -15,23 +16,23 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+function getInitialUser(): User | null {
+  const stored = authService.getUser();
+  if (!stored) {
+    return null;
+  }
 
-  useEffect(() => {
-    const stored = authService.getUser();
-    if (stored) {
-      setUser({
-        id: stored.id,
-        tenantId: stored.tenantId,
-        role: stored.rol,
-        email: stored.correo,
-        name: stored.nombre,
-      });
-    }
-    setIsLoading(false);
-  }, []);
+  return {
+    id: stored.id,
+    tenantId: stored.tenantId,
+    role: stored.rol,
+    email: stored.correo,
+    name: stored.nombre,
+  };
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(() => getInitialUser());
 
   const login = async (credentials: { correo: string; password: string }) => {
     const userInfo = await authService.login(credentials);
@@ -53,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        isLoading,
+        isLoading: false,
         isAuthenticated: !!user,
         login,
         logout,

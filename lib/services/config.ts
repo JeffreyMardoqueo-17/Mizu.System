@@ -1,9 +1,18 @@
 import { apiClient } from '../api/client';
-import type { TenantConfigDto } from '../types/auth';
+import type { ApiRequestOptions } from '../types/api';
+import type { TenantConfigDto, UpdateTenantConfigDto } from '../types/config';
 
 class ConfigService {
-  async getByTenantId(tenantId: string): Promise<TenantConfigDto> {
-    return await apiClient.get<TenantConfigDto>(`/config/${tenantId}`);
+  async getByTenantId(tenantId: string, options?: ApiRequestOptions): Promise<TenantConfigDto> {
+    return await apiClient.get<TenantConfigDto>(`/config/${tenantId}`, options);
+  }
+
+  async updateByTenantId(
+    tenantId: string,
+    data: UpdateTenantConfigDto,
+    options?: ApiRequestOptions
+  ): Promise<TenantConfigDto> {
+    return await apiClient.put<TenantConfigDto>(`/config/${tenantId}`, data, options);
   }
 }
 

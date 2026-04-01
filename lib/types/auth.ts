@@ -1,3 +1,5 @@
+import type { ConsumoTramoDto, TenantConfigDto } from "./config";
+
 // DTOs del Backend - Auth
 
 // User en frontend
@@ -23,6 +25,17 @@ export interface LoginDto {
 export interface TenantUsuarioRegistroDto {
   tenant: TenantRegistroDto;
   usuario: UsuarioRegistroDto;
+  configuracionInicial?: InitialTenantConfigDto;
+}
+
+export interface InitialTenantConfigDto {
+  moneda?: string;
+  limiteConsumoFijo?: number;
+  precioConsumoFijo?: number;
+  tramosConsumo?: ConsumoTramoDto[];
+  multaRetraso?: number;
+  multaNoAsistirReunion?: number;
+  multaNoAsistirTrabajo?: number;
 }
 
 export interface TenantRegistroDto {
@@ -74,22 +87,6 @@ export interface RegisterTenantResponse {
     fechaCreacion: string;
     configuracion: TenantConfigDto | null;
   };
-}
-
-// Response: Config
-export interface TenantConfigDto {
-  id: string;
-  tenantId: string;
-  moneda: string;
-  limiteConsumoFijo: number;
-  precioConsumoFijo: number;
-  limiteConsumoExtra1: number;
-  porcentajeExtra1: number;
-  limiteConsumoExtra2: number;
-  porcentajeExtra2: number;
-  multaRetraso: number;
-  multaNoAsistirReunion: number;
-  multaNoAsistirTrabajo: number;
 }
 
 // User Info guardado en localStorage
