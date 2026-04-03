@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Settings,
+  Shield,
   Users,
 } from "lucide-react";
 
@@ -54,8 +55,9 @@ const navSections: NavSection[] = [
     title: "Gestion",
     icon: Users,
     items: [
-      { title: "Socios", url: "/partners" },
-      { title: "Proyectos", url: "/projects" },
+      { title: "Usuarios", url: "/partners" },
+      { title: "Directivas", url: "/directivas" },
+      { title: "Roles", url: "/roles" },
     ],
   },
   {

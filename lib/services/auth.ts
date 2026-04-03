@@ -24,9 +24,11 @@ class AuthService {
     const userInfo: UserInfo = {
       id: response.usuarioId,
       tenantId: response.tenantId,
+      nombre: response.nombre,
+      apellido: response.apellido,
       rol: response.rol,
       refreshToken: response.refreshToken,
-      nombre: '',
+      mustChangePassword: response.mustChangePassword,
       correo: '',
     };
 
@@ -36,6 +38,28 @@ class AuthService {
     }
 
     return userInfo;
+  }
+
+  async changeTemporaryPassword(newPassword: string): Promise<void> {
+    await apiClient.post('/auth/change-temporary-password', { newPassword });
+
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const userInfo: UserInfo = JSON.parse(stored);
+        userInfo.mustChangePassword = false;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(userInfo));
+        notifyAuthStorageChange();
+      }
+    }
+  }
+
+  async regenerateTempPassword(usuarioId: string): Promise<{ usuarioId: string; temporaryPassword: string }> {
+    return apiClient.post('/auth/regenerate-temp-password', { usuarioId });
+  }
+
+  async invalidateBoardSessions(boardId: string): Promise<{ invalidatedUsers: number }> {
+    return apiClient.post('/auth/invalidate-board-sessions', { boardId });
   }
 
   async registerTenant(data: TenantUsuarioRegistroDto): Promise<RegisterTenantResponse> {

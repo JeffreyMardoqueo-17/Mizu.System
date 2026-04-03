@@ -1,109 +1,122 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  RefreshCw,
-  Search,
-  Shield,
-  Users,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiClientError } from "@/lib/api/client";
 import { showToast } from "@/lib/hooks/use-toast";
-import { usersService } from "@/lib/services";
-import type { UsersListResponseDto } from "@/lib/types";
+import { usersAdminService } from "@/lib/services";
+import type { AdminUserDetailDto, AdminUserListItemDto, AdminUserPaginatedResponseDto } from "@/lib/types";
 
 const PAGE_SIZE = 20;
 
-function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "--";
+function formatDui(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length !== 9) {
+    return value;
   }
 
-  return new Intl.DateTimeFormat("es-SV", {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-  }).format(date);
+  return `${digits.slice(0, 8)}-${digits.slice(8)}`;
 }
 
-function sanitizeSearchInput(value: string): string {
-  return value.replace(/\s+/g, " ").trimStart();
-}
+function formatPhone(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length !== 8) {
+    return value;
+  }
 
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-
-  return debounced;
+  return `${digits.slice(0, 4)}-${digits.slice(4)}`;
 }
 
 export function PartnersPageClient() {
-  const [searchInput, setSearchInput] = useState("");
-  const debouncedSearch = useDebouncedValue(searchInput, 350);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [response, setResponse] = useState<UsersListResponseDto | null>(null);
+  const [nombre, setNombre] = useState(searchParams.get("nombre") ?? "");
+  const [dui, setDui] = useState(searchParams.get("dui") ?? "");
+  const [correo, setCorreo] = useState(searchParams.get("correo") ?? "");
+  const [estado, setEstado] = useState<"todos" | "activos" | "inactivos">((searchParams.get("estado") as "todos" | "activos" | "inactivos") ?? "todos");
+
+  const [response, setResponse] = useState<AdminUserPaginatedResponseDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [page, setPage] = useState(Number(searchParams.get("page") ?? "1") || 1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const [selectedUser, setSelectedUser] = useState<AdminUserDetailDto | null>(null);
+  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    nombre: "",
+    apellido: "",
+    dui: "",
+    correo: "",
+    telefono: "",
+    direccion: "",
+    activo: true,
+  });
 
   const users = response?.items ?? [];
-  const total = response?.total ?? 0;
-  const totalPages = response?.totalPages ?? 1;
 
-  const filterLabel = useMemo(() => {
-    if (!debouncedSearch.trim()) {
-      return "Mostrando todos los usuarios del tenant";
-    }
+  const updateUrl = (targetPage: number) => {
+    const params = new URLSearchParams();
+    if (targetPage > 1) params.set("page", String(targetPage));
+    if (nombre.trim()) params.set("nombre", nombre.trim());
+    if (dui.trim()) params.set("dui", dui.trim());
+    if (correo.trim()) params.set("correo", correo.trim());
+    if (estado !== "todos") params.set("estado", estado);
 
-    return `Filtro aplicado: ${debouncedSearch.trim()}`;
-  }, [debouncedSearch]);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
-  const loadUsers = async (page: number, forceRefresh = false) => {
-    if (forceRefresh) {
+  const loadUsers = async (targetPage: number, refresh = false) => {
+    if (refresh) {
       setIsRefreshing(true);
     } else {
       setIsLoading(true);
     }
 
-    setErrorMessage(null);
-
     try {
-      const data = await usersService.list({
-        page,
+      const data = await usersAdminService.list({
+        page: targetPage,
         pageSize: PAGE_SIZE,
-        search: debouncedSearch,
+        nombre: nombre.trim() || undefined,
+        dui: dui.trim() || undefined,
+        correo: correo.trim() || undefined,
+        estado: estado === "todos" ? undefined : estado === "activos",
       });
 
       setResponse(data);
-    } catch (error: unknown) {
+    } catch (error) {
       const message =
         error instanceof ApiClientError
           ? error.message
-          : "No fue posible cargar el listado de usuarios.";
-
-      setErrorMessage(message);
+          : "No fue posible cargar usuarios.";
       showToast("error", message);
     } finally {
       setIsLoading(false);
@@ -112,47 +125,165 @@ export function PartnersPageClient() {
   };
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearch]);
+    void loadUsers(page);
+  }, [page]);
 
-  useEffect(() => {
-    void loadUsers(currentPage);
-  }, [currentPage, debouncedSearch]);
-
-  const handleRefresh = async () => {
-    await loadUsers(currentPage, true);
-    showToast("info", "Listado actualizado");
+  const handleSearch = async () => {
+    setPage(1);
+    updateUrl(1);
+    await loadUsers(1, true);
   };
 
-  const handleNextPage = () => {
-    if (response?.hasNext) {
-      setCurrentPage((prev) => prev + 1);
+  const handleReload = async () => {
+    await loadUsers(page, true);
+    showToast("info", "Listado actualizado.");
+  };
+
+  const openCreateDialog = () => {
+    setTemporaryPassword(null);
+    setForm({ nombre: "", apellido: "", dui: "", correo: "", telefono: "", direccion: "", activo: true });
+    setCreateOpen(true);
+  };
+
+  const openViewDialog = async (userId: string) => {
+    try {
+      const detail = await usersAdminService.getById(userId);
+      setSelectedUser(detail);
+      setViewOpen(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo cargar el detalle del usuario.";
+      showToast("error", message);
     }
   };
 
-  const handlePreviousPage = () => {
-    if (response?.hasPrevious) {
-      setCurrentPage((prev) => prev - 1);
+  const openEditDialog = async (userId: string) => {
+    try {
+      const detail = await usersAdminService.getById(userId);
+      setSelectedUser(detail);
+      setForm({
+        nombre: detail.nombre,
+        apellido: detail.apellido,
+        dui: detail.dui,
+        correo: detail.correo,
+        telefono: detail.telefono,
+        direccion: detail.direccion,
+        activo: detail.activo,
+      });
+      setEditOpen(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo cargar el usuario para edicion.";
+      showToast("error", message);
     }
+  };
+
+  const openDeleteDialog = async (userId: string) => {
+    try {
+      const detail = await usersAdminService.getById(userId);
+      setSelectedUser(detail);
+      setDeleteOpen(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo preparar la eliminacion.";
+      showToast("error", message);
+    }
+  };
+
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+    try {
+      const created = await usersAdminService.create({
+        nombre: form.nombre.trim(),
+        apellido: form.apellido.trim(),
+        dui: form.dui.trim(),
+        correo: form.correo.trim(),
+        telefono: form.telefono.trim(),
+        direccion: form.direccion.trim(),
+      });
+      setTemporaryPassword(created.temporaryPassword);
+      showToast("success", "Usuario creado correctamente. No se generaron credenciales hasta asignarlo a una directiva.");
+      await loadUsers(1, true);
+      setPage(1);
+      updateUrl(1);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo crear el usuario.";
+      showToast("error", message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleUpdate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedUser) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const updated = await usersAdminService.update(selectedUser.id, {
+        nombre: form.nombre.trim(),
+        apellido: form.apellido.trim(),
+        dui: form.dui.trim(),
+        correo: form.correo.trim(),
+        telefono: form.telefono.trim(),
+        direccion: form.direccion.trim(),
+        activo: form.activo,
+      });
+
+      setSelectedUser(updated);
+      showToast("success", "Usuario actualizado.");
+      await loadUsers(page, true);
+      setEditOpen(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo actualizar el usuario.";
+      showToast("error", message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedUser) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await usersAdminService.softDelete(selectedUser.id);
+      showToast("success", "Usuario eliminado logicamente.");
+      setDeleteOpen(false);
+      setSelectedUser(null);
+      await loadUsers(page, true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo eliminar el usuario.";
+      showToast("error", message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const updateForm = (key: keyof typeof form, value: string | boolean) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
   };
 
   return (
     <div className="space-y-6">
       <header className="flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="eyebrow">Socios y directiva</p>
-          <h1 className="mt-1 text-2xl font-semibold text-foreground">Usuarios del tenant</h1>
+          <p className="eyebrow">Usuarios</p>
+          <h1 className="mt-1 text-2xl font-semibold text-foreground">Administracion de socios</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Consulta usuarios con paginacion optimizada y filtro por nombre o DUI desde un solo campo.
+            Gestiona datos personales y estado con paginacion optimizada. Los roles solo se administran desde directivas.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5">
-            <Users className="size-3.5" />
-            {total} usuario(s)
-          </Badge>
-          <Button type="button" variant="outline" onClick={handleRefresh} disabled={isLoading || isRefreshing}>
+          <Button onClick={openCreateDialog} className="rounded-full px-5">
+            <Plus className="size-4" />
+            Crear usuario
+          </Button>
+          <Badge variant="outline">{response?.total ?? 0} registro(s)</Badge>
+          <Button variant="outline" onClick={handleReload} disabled={isLoading || isRefreshing} className="rounded-full px-5">
             {isRefreshing ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
             Recargar
           </Button>
@@ -161,78 +292,91 @@ export function PartnersPageClient() {
 
       <Card className="surface-panel">
         <CardHeader className="border-b border-border pb-4">
-          <CardTitle>Busqueda y paginacion</CardTitle>
-          <CardDescription>
-            Escribe nombre, apellido o DUI (con o sin guiones). Se cargan 20 registros por pagina para optimizar respuesta.
-          </CardDescription>
+          <CardTitle>Filtros avanzados</CardTitle>
+          <CardDescription>Filtra por DUI, nombre, correo o estado sin cargar todos los usuarios de una sola vez.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 pt-5">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={searchInput}
-                onChange={(event) => setSearchInput(sanitizeSearchInput(event.target.value))}
-                placeholder="Buscar por nombre o DUI"
-                className="pl-9"
-              />
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="space-y-2">
+              <Label htmlFor="dui">DUI</Label>
+              <Input id="dui" value={dui} onChange={(e) => setDui(e.target.value)} placeholder="00000000-0" />
             </div>
-
-            <div className="rounded-sm border border-border bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
-              {filterLabel}
+            <div className="space-y-2">
+              <Label htmlFor="nombre">Nombre</Label>
+              <Input id="nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Jeffrey Mardoqueo" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="correo">Correo</Label>
+              <Input id="correo" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="usuario@dominio.com" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="estado">Estado</Label>
+              <select
+                id="estado"
+                value={estado}
+                onChange={(e) => setEstado(e.target.value as "todos" | "activos" | "inactivos")}
+                className="h-9 w-full rounded-sm border border-input bg-background px-2 text-sm"
+              >
+                <option value="todos">Todos</option>
+                <option value="activos">Activos</option>
+                <option value="inactivos">Inactivos</option>
+              </select>
             </div>
           </div>
 
-          {errorMessage ? (
-            <div className="rounded-sm border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {errorMessage}
-            </div>
-          ) : null}
+          <Button onClick={handleSearch} disabled={isLoading} className="rounded-full px-5">
+            <Search className="size-4" />
+            Buscar
+          </Button>
 
           <div className="rounded-md border border-border overflow-hidden">
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
                   <TableHead>Nombre</TableHead>
+                  <TableHead>Rol</TableHead>
                   <TableHead>DUI</TableHead>
                   <TableHead>Correo</TableHead>
                   <TableHead>Telefono</TableHead>
-                  <TableHead>Rol</TableHead>
-                  <TableHead>Creado</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead className="text-right">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
-                      <div className="inline-flex items-center gap-2">
-                        <Loader2 className="size-4 animate-spin" />
-                        Cargando usuarios...
-                      </div>
+                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
+                      <Loader2 className="mx-auto size-4 animate-spin" />
                     </TableCell>
                   </TableRow>
                 ) : users.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
-                      No se encontraron usuarios con ese criterio.
-                    </TableCell>
+                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">Sin resultados para los filtros aplicados.</TableCell>
                   </TableRow>
                 ) : (
-                  users.map((user) => (
+                  users.map((user: AdminUserListItemDto) => (
                     <TableRow key={user.id}>
-                      <TableCell className="font-medium text-foreground">
-                        {user.nombre} {user.apellido}
-                      </TableCell>
-                      <TableCell>{user.dui}</TableCell>
+                      <TableCell>{user.nombre} {user.apellido}</TableCell>
+                      <TableCell><Badge variant="secondary">{user.rol}</Badge></TableCell>
+                      <TableCell>{formatDui(user.dui)}</TableCell>
                       <TableCell>{user.correo}</TableCell>
-                      <TableCell>{user.telefono}</TableCell>
+                      <TableCell>{formatPhone(user.telefono)}</TableCell>
                       <TableCell>
-                        <Badge variant={user.rol === "Administrador" ? "default" : "outline"} className="gap-1">
-                          <Shield className="size-3" />
-                          {user.rol}
-                        </Badge>
+                        <Badge variant={user.activo ? "default" : "outline"}>{user.activo ? "Activo" : "Inactivo"}</Badge>
                       </TableCell>
-                      <TableCell>{formatDate(user.fechaCreacion)}</TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-2">
+                          <Button size="sm" variant="outline" className="rounded-full px-4" onClick={() => void openViewDialog(user.id)}>
+                            <Eye className="size-4" /> Ver mas
+                          </Button>
+                          <Button size="sm" variant="secondary" className="rounded-full px-4" onClick={() => void openEditDialog(user.id)}>
+                            <Pencil className="size-4" /> Editar
+                          </Button>
+                          <Button size="sm" variant="destructive" className="rounded-full px-4" onClick={() => void openDeleteDialog(user.id)}>
+                            <Trash2 className="size-4" /> Eliminar
+                          </Button>
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))
                 )}
@@ -240,34 +384,150 @@ export function PartnersPageClient() {
             </Table>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">
-              Pagina {response?.page ?? 1} de {totalPages} · {total} resultado(s)
+              Pagina {response?.page ?? 1} de {response?.totalPages ?? 1}
             </p>
-
-            <div className="flex items-center gap-2">
+            <div className="flex gap-2">
               <Button
-                type="button"
                 variant="outline"
-                onClick={handlePreviousPage}
-                disabled={isLoading || !response?.hasPrevious}
+                className="rounded-full px-5"
+                onClick={() => {
+                  const target = Math.max(1, page - 1);
+                  setPage(target);
+                  updateUrl(target);
+                }}
+                disabled={!response?.hasPrevious}
               >
-                <ChevronLeft className="size-4" />
-                Anterior
+                <ChevronLeft className="size-4" /> Anterior
               </Button>
               <Button
-                type="button"
                 variant="outline"
-                onClick={handleNextPage}
-                disabled={isLoading || !response?.hasNext}
+                className="rounded-full px-5"
+                onClick={() => {
+                  const target = page + 1;
+                  setPage(target);
+                  updateUrl(target);
+                }}
+                disabled={!response?.hasNext}
               >
-                Siguiente
-                <ChevronRight className="size-4" />
+                Siguiente <ChevronRight className="size-4" />
               </Button>
             </div>
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Crear usuario</DialogTitle>
+            <DialogDescription>Crea un usuario socio como registro base. Sus credenciales se generan cuando se asigna a una directiva.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={handleCreate}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2"><Label htmlFor="create-nombre">Nombre</Label><Input id="create-nombre" required value={form.nombre} onChange={(e) => updateForm("nombre", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="create-apellido">Apellido</Label><Input id="create-apellido" required value={form.apellido} onChange={(e) => updateForm("apellido", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="create-dui">DUI</Label><Input id="create-dui" required value={form.dui} onChange={(e) => updateForm("dui", e.target.value)} placeholder="00000000-0" /></div>
+              <div className="space-y-2"><Label htmlFor="create-correo">Correo</Label><Input id="create-correo" type="email" required value={form.correo} onChange={(e) => updateForm("correo", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="create-telefono">Telefono</Label><Input id="create-telefono" required value={form.telefono} onChange={(e) => updateForm("telefono", e.target.value)} placeholder="0000-0000" /></div>
+              <div className="space-y-2 md:col-span-2"><Label htmlFor="create-direccion">Direccion</Label><Input id="create-direccion" required value={form.direccion} onChange={(e) => updateForm("direccion", e.target.value)} /></div>
+            </div>
+            {temporaryPassword ? (
+              <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
+                <p className="font-medium">Contrasena temporal generada</p>
+                <p className="mt-1 font-mono tracking-wide">{temporaryPassword}</p>
+              </div>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" className="rounded-full px-5" onClick={() => setCreateOpen(false)}>Cerrar</Button>
+              <Button type="submit" className="rounded-full px-5" disabled={isSubmitting}>
+                {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Crear usuario
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={viewOpen} onOpenChange={setViewOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Detalle de usuario</DialogTitle>
+            <DialogDescription>Informacion personal y estado actual del socio.</DialogDescription>
+          </DialogHeader>
+          {selectedUser ? (
+            <div className="space-y-3 text-sm">
+              <p><strong>Nombre:</strong> {selectedUser.nombre} {selectedUser.apellido}</p>
+              <p><strong>Rol:</strong> {selectedUser.rol}</p>
+              <p><strong>DUI:</strong> {formatDui(selectedUser.dui)}</p>
+              <p><strong>Correo:</strong> {selectedUser.correo}</p>
+              <p><strong>Telefono:</strong> {formatPhone(selectedUser.telefono)}</p>
+              <p><strong>Direccion:</strong> {selectedUser.direccion}</p>
+              <div className="flex items-center gap-2">
+                <Badge variant={selectedUser.activo ? "default" : "outline"}>{selectedUser.activo ? "Activo" : "Inactivo"}</Badge>
+                {selectedUser.mustChangePassword ? <Badge variant="outline">Debe cambiar contrasena</Badge> : null}
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" className="rounded-full px-5" onClick={() => setViewOpen(false)}>Cerrar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Editar usuario</DialogTitle>
+            <DialogDescription>Actualiza informacion personal y estado sin cambiar roles.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={handleUpdate}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2"><Label htmlFor="edit-nombre">Nombre</Label><Input id="edit-nombre" required value={form.nombre} onChange={(e) => updateForm("nombre", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="edit-apellido">Apellido</Label><Input id="edit-apellido" required value={form.apellido} onChange={(e) => updateForm("apellido", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="edit-dui">DUI</Label><Input id="edit-dui" required value={form.dui} onChange={(e) => updateForm("dui", e.target.value)} placeholder="00000000-0" /></div>
+              <div className="space-y-2"><Label htmlFor="edit-correo">Correo</Label><Input id="edit-correo" type="email" required value={form.correo} onChange={(e) => updateForm("correo", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="edit-telefono">Telefono</Label><Input id="edit-telefono" required value={form.telefono} onChange={(e) => updateForm("telefono", e.target.value)} placeholder="0000-0000" /></div>
+              <div className="space-y-2 md:col-span-2"><Label htmlFor="edit-direccion">Direccion</Label><Input id="edit-direccion" required value={form.direccion} onChange={(e) => updateForm("direccion", e.target.value)} /></div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="edit-estado">Estado</Label>
+                <select
+                  id="edit-estado"
+                  className="h-9 w-full rounded-sm border border-input bg-background px-2 text-sm"
+                  value={form.activo ? "activo" : "inactivo"}
+                  onChange={(e) => updateForm("activo", e.target.value === "activo")}
+                >
+                  <option value="activo">Activo</option>
+                  <option value="inactivo">Inactivo</option>
+                </select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" className="rounded-full px-5" onClick={() => setEditOpen(false)}>Cancelar</Button>
+              <Button type="submit" className="rounded-full px-5" disabled={isSubmitting}>
+                {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : <Pencil className="size-4" />} Guardar cambios
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Eliminar usuario</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta accion realiza eliminacion logica. El usuario {selectedUser?.nombre} {selectedUser?.apellido} dejara de estar disponible en listados activos.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isSubmitting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleDelete()} disabled={isSubmitting}>
+              {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

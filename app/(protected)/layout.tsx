@@ -13,6 +13,7 @@ import { AUTH_STORAGE_EVENT, authService } from "@/lib/services/auth";
 
 type StoredUser = {
   nombre?: string;
+  apellido?: string;
   correo?: string;
   rol?: string;
   refreshToken?: string;
@@ -23,6 +24,7 @@ type SessionSnapshot = {
   isAuthenticated: boolean;
   user: {
     nombre: string;
+    apellido: string;
     correo: string;
     rol: string;
   } | null;
@@ -58,6 +60,7 @@ function createSnapshot(stored: string | null): SessionSnapshot {
       isAuthenticated: Boolean(user?.refreshToken),
       user: {
         nombre: user?.nombre ?? "",
+        apellido: user?.apellido ?? "",
         correo: user?.correo ?? "",
         rol: user?.rol ?? "",
       },
@@ -146,7 +149,9 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                 Sesion activa
               </Badge>
               <div className="hidden text-right md:block">
-                <p className="text-sm font-medium text-foreground">{session.user?.nombre || "Usuario"}</p>
+                <p className="text-sm font-medium text-foreground">
+                  {session.user ? `${session.user.nombre} ${session.user.apellido}`.trim() || "Usuario" : "Usuario"}
+                </p>
                 <p className="text-xs text-muted-foreground">{session.user?.rol || "Administrador"}</p>
               </div>
               <ModeToggle />
