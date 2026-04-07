@@ -58,6 +58,7 @@ const navSections: NavSection[] = [
     items: [
       { title: "Usuarios", url: "/partners" },
       { title: "Directivas", url: "/directivas" },
+      { title: "Reuniones", url: "/reuniones" },
       { title: "Roles", url: "/roles" },
     ],
   },

@@ -9,6 +9,7 @@ Esta carpeta define la linea que vamos a seguir en `mizu_system/`.
 3. `COMPONENTS.md`
 4. `API.md`
 5. `TROUBLESHOOTING_API_PROXY.md`
+6. `modulo-reuniones.md`
 
 ## Reglas base
 

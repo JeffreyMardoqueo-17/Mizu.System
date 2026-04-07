@@ -4,5 +4,6 @@ export * from './config';
 export * from './users';
 export * from './users-admin';
 export * from './boards';
+export * from './reuniones';
 export * from './meters';
 export * from './billing';
