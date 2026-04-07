@@ -6,10 +6,12 @@ import { useState } from "react";
 import {
   Activity,
   ChevronRight,
+  CircleDollarSign,
   Droplets,
   LayoutDashboard,
   LogOut,
   Settings,
+  Shield,
   Users,
 } from "lucide-react";
 
@@ -54,8 +56,9 @@ const navSections: NavSection[] = [
     title: "Gestion",
     icon: Users,
     items: [
-      { title: "Socios", url: "/partners" },
-      { title: "Proyectos", url: "/projects" },
+      { title: "Usuarios", url: "/partners" },
+      { title: "Directivas", url: "/directivas" },
+      { title: "Roles", url: "/roles" },
     ],
   },
   {
@@ -65,6 +68,13 @@ const navSections: NavSection[] = [
       { title: "Sensores", url: "/dashboard/sensors" },
       { title: "Mediciones", url: "/dashboard/measurements" },
       { title: "Alertas", url: "/dashboard/alerts" },
+    ],
+  },
+  {
+    title: "Financiero",
+    icon: CircleDollarSign,
+    items: [
+      { title: "Facturacion", url: "/finanzas" },
     ],
   },
 ];

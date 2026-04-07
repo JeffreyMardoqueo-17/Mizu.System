@@ -8,6 +8,7 @@ Esta carpeta define la linea que vamos a seguir en `mizu_system/`.
 2. `DESIGN.md`
 3. `COMPONENTS.md`
 4. `API.md`
+5. `TROUBLESHOOTING_API_PROXY.md`
 
 ## Reglas base
 

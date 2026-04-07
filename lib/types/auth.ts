@@ -36,6 +36,8 @@ export interface InitialTenantConfigDto {
   multaRetraso?: number;
   multaNoAsistirReunion?: number;
   multaNoAsistirTrabajo?: number;
+  permitirMultiplesContadores?: boolean;
+  maximoContadoresPorUsuario?: number;
 }
 
 export interface TenantRegistroDto {
@@ -62,8 +64,11 @@ export interface RefreshTokenRequestDto {
 export interface LoginResponseDto {
   tenantId: string;
   usuarioId: string;
+  nombre: string;
+  apellido: string;
   rol: string;
   refreshToken: string;
+  mustChangePassword: boolean;
 }
 
 // Response: Register
@@ -96,5 +101,7 @@ export interface UserInfo {
   rol: string;
   refreshToken: string;
   nombre: string;
+  apellido: string;
   correo: string;
+  mustChangePassword?: boolean;
 }

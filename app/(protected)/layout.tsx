@@ -1,18 +1,29 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { Bell, LogOut, ShieldCheck, TriangleAlert } from "lucide-react";
 
 import { AppSidebar } from "@/components/components/app-sidebar";
 import { ModeToggle } from "@/components/components/mode-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AUTH_STORAGE_EVENT, authService } from "@/lib/services/auth";
+import { metersService } from "@/lib/services";
+import type { MeterRuleConflictReportDto } from "@/lib/types";
 
 type StoredUser = {
   nombre?: string;
+  apellido?: string;
   correo?: string;
   rol?: string;
   refreshToken?: string;
@@ -23,6 +34,7 @@ type SessionSnapshot = {
   isAuthenticated: boolean;
   user: {
     nombre: string;
+    apellido: string;
     correo: string;
     rol: string;
   } | null;
@@ -58,6 +70,7 @@ function createSnapshot(stored: string | null): SessionSnapshot {
       isAuthenticated: Boolean(user?.refreshToken),
       user: {
         nombre: user?.nombre ?? "",
+        apellido: user?.apellido ?? "",
         correo: user?.correo ?? "",
         rol: user?.rol ?? "",
       },
@@ -101,6 +114,7 @@ function getSessionSnapshot(): SessionSnapshot {
 export default function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const session = useSyncExternalStore(subscribe, getSessionSnapshot, () => serverSnapshot);
+  const [meterConflictReport, setMeterConflictReport] = useState<MeterRuleConflictReportDto | null>(null);
 
   useEffect(() => {
     if (session.ready && !session.isAuthenticated) {
@@ -108,10 +122,43 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
     }
   }, [router, session.isAuthenticated, session.ready]);
 
+  useEffect(() => {
+    if (!session.ready || !session.isAuthenticated) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadWarnings = async () => {
+      try {
+        const report = await metersService.getActiveConflicts();
+        if (!cancelled) {
+          setMeterConflictReport(report);
+        }
+      } catch {
+        if (!cancelled) {
+          setMeterConflictReport(null);
+        }
+      }
+    };
+
+    void loadWarnings();
+    const interval = window.setInterval(() => {
+      void loadWarnings();
+    }, 45000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [session.isAuthenticated, session.ready]);
+
   const handleLogout = async () => {
     await authService.logout();
     router.push("/login");
   };
+
+  const totalWarnings = meterConflictReport?.totalUsuariosEnConflicto ?? 0;
 
   if (!session.ready) {
     return (
@@ -145,8 +192,54 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                 <ShieldCheck className="size-3.5" />
                 Sesion activa
               </Badge>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="relative" aria-label="Notificaciones">
+                    <Bell className="size-4" />
+                    {totalWarnings > 0 ? (
+                      <span className="absolute -right-0.5 -top-0.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                        {totalWarnings}
+                      </span>
+                    ) : null}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={8} className="w-80">
+                  <DropdownMenuLabel>Advertencias</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {totalWarnings > 0 ? (
+                    <>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          const first = meterConflictReport?.usuariosEnConflicto[0];
+                          if (!first) {
+                            router.push("/partners");
+                            return;
+                          }
+
+                          router.push(`/partners?partnerMeters=${first.usuarioId}&metersOpen=1`);
+                        }}
+                        className="cursor-pointer items-start"
+                      >
+                        <TriangleAlert className="mt-0.5 size-4 text-amber-500" />
+                        <div className="space-y-0.5">
+                          <p className="text-sm font-medium">Usuarios con exceso de contadores activos</p>
+                          <p className="text-xs text-muted-foreground">
+                            {totalWarnings} caso(s) no concuerdan con la regla actual.
+                          </p>
+                        </div>
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
+                    <DropdownMenuItem disabled>
+                      <span className="text-xs text-muted-foreground">Sin advertencias por el momento.</span>
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <div className="hidden text-right md:block">
-                <p className="text-sm font-medium text-foreground">{session.user?.nombre || "Usuario"}</p>
+                <p className="text-sm font-medium text-foreground">
+                  {session.user ? `${session.user.nombre} ${session.user.apellido}`.trim() || "Usuario" : "Usuario"}
+                </p>
                 <p className="text-xs text-muted-foreground">{session.user?.rol || "Administrador"}</p>
               </div>
               <ModeToggle />

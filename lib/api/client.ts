@@ -18,8 +18,11 @@ class ApiClient {
   private baseURL: string;
   private token: string | null = null;
 
-  constructor(baseURL: string = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api') {
-    this.baseURL = baseURL;
+  constructor(baseURL?: string) {
+    const configuredBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const shouldUseLocalProxy = typeof window !== 'undefined' && window.location.hostname === 'localhost';
+
+    this.baseURL = baseURL ?? (shouldUseLocalProxy ? '/api-proxy' : configuredBaseUrl);
   }
 
   setToken(token: string | null) {
@@ -39,16 +42,39 @@ class ApiClient {
   }
 
   private buildURL(endpoint: string, options?: ApiRequestOptions): string {
-    const url = new URL(`${this.baseURL}${endpoint}`);
+    // Handle both relative paths (/api-proxy) and absolute URLs
+    let fullUrl: string;
     
-    if (options) {
-      if (options.page) url.searchParams.set('page', String(options.page));
-      if (options.limit) url.searchParams.set('limit', String(options.limit));
-      if (options.sortBy) url.searchParams.set('sortBy', options.sortBy);
-      if (options.sortOrder) url.searchParams.set('sortOrder', options.sortOrder);
+    if (this.baseURL.startsWith('/')) {
+      // Relative path - build URL string directly
+      fullUrl = `${this.baseURL}${endpoint}`;
+    } else {
+      // Absolute URL - use URL constructor
+      const url = new URL(`${this.baseURL}${endpoint}`);
+      
+      if (options) {
+        if (options.page) url.searchParams.set('page', String(options.page));
+        if (options.limit) url.searchParams.set('limit', String(options.limit));
+        if (options.sortBy) url.searchParams.set('sortBy', options.sortBy);
+        if (options.sortOrder) url.searchParams.set('sortOrder', options.sortOrder);
+      }
+      
+      return url.toString();
     }
-
-    return url.toString();
+    
+    // For relative paths, handle query params manually
+    if (options) {
+      const params = new URLSearchParams();
+      if (options.page) params.set('page', String(options.page));
+      if (options.limit) params.set('limit', String(options.limit));
+      if (options.sortBy) params.set('sortBy', options.sortBy);
+      if (options.sortOrder) params.set('sortOrder', options.sortOrder);
+      
+      const query = params.toString();
+      return query ? `${fullUrl}?${query}` : fullUrl;
+    }
+    
+    return fullUrl;
   }
 
   private handleResponse<T>(response: Response): Promise<T> {
@@ -60,14 +86,29 @@ class ApiClient {
         } catch {
           errorData = { code: 'UNKNOWN_ERROR', message: text };
         }
+
+        const problemTitle = typeof errorData?.title === 'string' ? errorData.title : undefined;
+        const problemDetail = typeof errorData?.detail === 'string' ? errorData.detail : undefined;
+        const errorCode = errorData.code || 'UNKNOWN_ERROR';
+
+        if (typeof window !== 'undefined' && (response.status === 401 || errorCode === 'DIRECTIVA_NOT_ACTIVE')) {
+          localStorage.removeItem('mizu_user_info');
+          window.dispatchEvent(new Event('mizu-auth-storage-change'));
+        }
+
         throw new ApiClientError({
-          code: errorData.code || 'UNKNOWN_ERROR',
-          message: errorData.message || 'An error occurred',
+          code: errorCode,
+          message: errorData.message || problemDetail || problemTitle || 'An error occurred',
           details: errorData.details,
           statusCode: response.status,
         });
       });
     }
+
+    if (response.status === 204) {
+      return Promise.resolve(undefined as T);
+    }
+
     return response.json();
   }
 

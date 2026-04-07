@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   ChevronDown,
@@ -33,8 +34,8 @@ import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiClientError } from "@/lib/api/client";
 import { showToast } from "@/lib/hooks/use-toast";
-import { authService, configService } from "@/lib/services";
-import type { ConsumoTramoDto, TenantConfigDto, UpdateTenantConfigDto } from "@/lib/types";
+import { authService, configService, metersService } from "@/lib/services";
+import type { ConsumoTramoDto, MeterRuleConflictReportDto, TenantConfigDto, UpdateTenantConfigDto } from "@/lib/types";
 
 type ConfigFormState = {
   moneda: string;
@@ -50,12 +51,14 @@ type ConfigFormState = {
   multaRetraso: string;
   multaNoAsistirReunion: string;
   multaNoAsistirTrabajo: string;
+  permitirMultiplesContadores: boolean;
+  maximoContadoresPorUsuario: string;
 };
 
 type FieldKind = "money" | "volume";
 
 type NumericFieldDefinition = {
-  key: Exclude<keyof UpdateTenantConfigDto, "moneda" | "tramosConsumo">;
+  key: Exclude<keyof UpdateTenantConfigDto, "moneda" | "tramosConsumo" | "permitirMultiplesContadores" | "maximoContadoresPorUsuario">;
   label: string;
   kind: FieldKind;
   hint: string;
@@ -65,7 +68,7 @@ type NumericFieldDefinition = {
 type ChangeItem = {
   key: string;
   label: string;
-  section: "Cobro" | "Multas";
+  section: "Cobro" | "Multas" | "Contadores";
   before: string;
   after: string;
 };
@@ -205,6 +208,8 @@ const fieldDefinitionMap = new Map<
 >([
   ["moneda", { label: "Moneda de cobro" }],
   ["tramosConsumo", { label: "Tramos configurables" }],
+  ["permitirMultiplesContadores", { label: "Permitir multiples contadores" }],
+  ["maximoContadoresPorUsuario", { label: "Maximo de contadores por usuario" }],
   ...numericFields.map((field) => [field.key, field] as const),
 ]);
 
@@ -222,6 +227,8 @@ const initialFormState: ConfigFormState = {
   multaRetraso: "",
   multaNoAsistirReunion: "",
   multaNoAsistirTrabajo: "",
+  permitirMultiplesContadores: false,
+  maximoContadoresPorUsuario: "1",
 };
 
 const initialTramosState: TramoFormState[] = [
@@ -259,7 +266,13 @@ function toFormState(config: TenantConfigDto): ConfigFormState {
     multaRetraso: String(config.multaRetraso),
     multaNoAsistirReunion: String(config.multaNoAsistirReunion),
     multaNoAsistirTrabajo: String(config.multaNoAsistirTrabajo),
+    permitirMultiplesContadores: config.permitirMultiplesContadores,
+    maximoContadoresPorUsuario: String(config.maximoContadoresPorUsuario),
   };
+}
+
+function sanitizeIntegerInput(value: string): string {
+  return value.replace(/[^\d]/g, "");
 }
 
 function parseDecimal(value: string): number {
@@ -374,10 +387,12 @@ function buildPayload(form: ConfigFormState, tramos: TramoFormState[]): UpdateTe
     multaRetraso: parseDecimal(form.multaRetraso),
     multaNoAsistirReunion: parseDecimal(form.multaNoAsistirReunion),
     multaNoAsistirTrabajo: parseDecimal(form.multaNoAsistirTrabajo),
+    permitirMultiplesContadores: form.permitirMultiplesContadores,
+    maximoContadoresPorUsuario: Number.parseInt(form.maximoContadoresPorUsuario, 10),
   };
 
   const hasInvalidNumber = Object.entries(payload).some(([key, value]) => {
-    if (key === "moneda" || key === "tramosConsumo") {
+    if (key === "moneda" || key === "tramosConsumo" || key === "permitirMultiplesContadores") {
       return false;
     }
 
@@ -406,6 +421,10 @@ function validatePayload(payload: UpdateTenantConfigDto): string | null {
 
   if (payload.tramosConsumo.length === 0) {
     return "Debes definir al menos un tramo configurable.";
+  }
+
+  if (!Number.isInteger(payload.maximoContadoresPorUsuario) || payload.maximoContadoresPorUsuario < 1) {
+    return "El maximo de contadores por usuario debe ser un numero entero mayor o igual a 1.";
   }
 
   const tramos = [...payload.tramosConsumo].sort((a, b) => a.desdeM3 - b.desdeM3);
@@ -482,11 +501,19 @@ function formatMoney(value: number | string, currencyCode: string): string {
 
 function formatFieldValue(
   key: keyof UpdateTenantConfigDto,
-  value: number | string,
+  value: number | string | boolean,
   currencyCode: string
 ): string {
   if (key === "moneda") {
     return String(value).toUpperCase();
+  }
+
+  if (key === "permitirMultiplesContadores") {
+    return value ? "Si" : "No";
+  }
+
+  if (key === "maximoContadoresPorUsuario") {
+    return `${value} contador(es)`;
   }
 
   const definition = fieldDefinitionMap.get(key);
@@ -535,7 +562,10 @@ function buildChangeList(
     const previous = currentConfig[scalarKey];
     const next = payload[scalarKey];
 
-    const changed = scalarKey === "moneda" ? previous !== next : Number(previous) !== Number(next);
+    const changed =
+      scalarKey === "moneda" || scalarKey === "permitirMultiplesContadores"
+        ? previous !== next
+        : Number(previous) !== Number(next);
 
     if (!changed) {
       return [];
@@ -548,6 +578,8 @@ function buildChangeList(
       scalarKey === "multaNoAsistirReunion" ||
       scalarKey === "multaNoAsistirTrabajo"
         ? "Multas"
+        : scalarKey === "permitirMultiplesContadores" || scalarKey === "maximoContadoresPorUsuario"
+          ? "Contadores"
         : "Cobro";
 
     return [
@@ -635,7 +667,7 @@ function ConfigField({
   value: string;
   form: ConfigFormState;
   currencyCode: string;
-  onChange: (key: Exclude<keyof UpdateTenantConfigDto, "moneda" | "tramosConsumo">, value: string) => void;
+  onChange: (key: Exclude<keyof UpdateTenantConfigDto, "moneda" | "tramosConsumo" | "permitirMultiplesContadores" | "maximoContadoresPorUsuario">, value: string) => void;
   disabled?: boolean;
 }) {
   const suffix = field.kind === "money" ? currencyCode : "m3";
@@ -671,6 +703,7 @@ function ConfigField({
 }
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [tenantId, setTenantId] = useState("");
   const [form, setForm] = useState<ConfigFormState>(initialFormState);
   const [tramos, setTramos] = useState<TramoFormState[]>(initialTramosState);
@@ -681,6 +714,8 @@ export default function SettingsPage() {
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<UpdateTenantConfigDto | null>(null);
+  const [meterConflictReport, setMeterConflictReport] = useState<MeterRuleConflictReportDto | null>(null);
+  const [isConflictDialogOpen, setIsConflictDialogOpen] = useState(false);
 
   const currentCurrencyCode = form.moneda || config?.moneda || "USD";
 
@@ -692,6 +727,20 @@ export default function SettingsPage() {
     return buildChangeList(config, pendingPayload);
   }, [config, pendingPayload]);
 
+  const loadMeterConflicts = async (allowMultiple: boolean) => {
+    if (allowMultiple) {
+      setMeterConflictReport(null);
+      return;
+    }
+
+    try {
+      const report = await metersService.getActiveConflicts();
+      setMeterConflictReport(report);
+    } catch {
+      setMeterConflictReport(null);
+    }
+  };
+
   const loadConfig = async (currentTenantId: string, signal?: AbortSignal) => {
     setIsLoading(true);
     setErrorMessage(null);
@@ -701,6 +750,7 @@ export default function SettingsPage() {
       setConfig(response);
       setForm(toFormState(response));
       setTramos(toTramosFormState(response));
+      await loadMeterConflicts(response.permitirMultiplesContadores);
     } catch (error: unknown) {
       if (signal?.aborted) {
         return;
@@ -741,7 +791,7 @@ export default function SettingsPage() {
   }, []);
 
   const handleNumericFieldChange = (
-    key: Exclude<keyof UpdateTenantConfigDto, "moneda" | "tramosConsumo">,
+    key: Exclude<keyof UpdateTenantConfigDto, "moneda" | "tramosConsumo" | "permitirMultiplesContadores" | "maximoContadoresPorUsuario">,
     value: string
   ) => {
     setValidationMessage(null);
@@ -757,6 +807,26 @@ export default function SettingsPage() {
     setForm((current) => ({
       ...current,
       moneda: value,
+    }));
+  };
+
+  const handleMeterRuleChange = (allowMultiple: boolean) => {
+    setValidationMessage(null);
+    setForm((current) => ({
+      ...current,
+      permitirMultiplesContadores: allowMultiple,
+      maximoContadoresPorUsuario: allowMultiple
+        ? current.maximoContadoresPorUsuario || "2"
+        : "1",
+    }));
+  };
+
+  const handleMaxMetersChange = (value: string) => {
+    setValidationMessage(null);
+    const sanitized = sanitizeIntegerInput(value);
+    setForm((current) => ({
+      ...current,
+      maximoContadoresPorUsuario: sanitized,
     }));
   };
 
@@ -869,6 +939,21 @@ export default function SettingsPage() {
       setConfig(response);
       setForm(toFormState(response));
       setTramos(toTramosFormState(response));
+      await loadMeterConflicts(response.permitirMultiplesContadores);
+
+      if (!response.permitirMultiplesContadores) {
+        const report = await metersService.getActiveConflicts();
+        setMeterConflictReport(report);
+
+        if (report.totalUsuariosEnConflicto > 0) {
+          setIsConflictDialogOpen(true);
+          showToast(
+            "warning",
+            `Hay ${report.totalUsuariosEnConflicto} socio(s) con mas de ${report.maximoActivosPermitidos} contador(es) activo(s).`
+          );
+        }
+      }
+
       setPendingPayload(null);
       setIsConfirmOpen(false);
       showToast("success", "Configuracion actualizada correctamente");
@@ -1054,6 +1139,79 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
+            <Card className="surface-panel">
+              <CardHeader className="border-b border-border pb-4">
+                <CardTitle>Reglas de contadores</CardTitle>
+                <CardDescription>
+                  Define si un usuario puede tener multiples contadores y cual es el maximo permitido.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-5">
+                <div className="space-y-2">
+                  <Label htmlFor="permitirMultiplesContadores">Permitir multiples contadores por usuario</Label>
+                  <select
+                    id="permitirMultiplesContadores"
+                    className="h-9 w-full rounded-sm border border-input bg-background px-2 text-sm"
+                    value={form.permitirMultiplesContadores ? "si" : "no"}
+                    onChange={(event) => handleMeterRuleChange(event.target.value === "si")}
+                    disabled={isLoading || isSaving}
+                  >
+                    <option value="no">No (solo 1 contador)</option>
+                    <option value="si">Si</option>
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="maximoContadoresPorUsuario">Maximo de contadores por usuario</Label>
+                  <Input
+                    id="maximoContadoresPorUsuario"
+                    type="text"
+                    inputMode="numeric"
+                    value={form.maximoContadoresPorUsuario}
+                    onChange={(event) => handleMaxMetersChange(event.target.value)}
+                    disabled={isLoading || isSaving || !form.permitirMultiplesContadores}
+                    placeholder="1"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Si esta deshabilitado, el sistema forzara un solo contador por usuario.
+                  </p>
+                </div>
+
+                {meterConflictReport && meterConflictReport.totalUsuariosEnConflicto > 0 ? (
+                  <div className="rounded-sm border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+                    <div className="flex items-start gap-3">
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                      <div className="space-y-2">
+                        <p>
+                          Se detectaron {meterConflictReport.totalUsuariosEnConflicto} socio(s) con mas de {meterConflictReport.maximoActivosPermitidos} contador(es) activo(s).
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" size="sm" variant="outline" onClick={() => setIsConflictDialogOpen(true)}>
+                            Ver usuarios en conflicto
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              const firstUser = meterConflictReport.usuariosEnConflicto[0];
+                              if (!firstUser) {
+                                router.push("/partners");
+                                return;
+                              }
+
+                              router.push(`/partners?partnerMeters=${firstUser.usuarioId}&metersOpen=1`);
+                            }}
+                          >
+                            Ir a socios
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+
             <div className="flex justify-end">
               <Button type="submit" disabled={isLoading || isSaving || !config}>
                 <Save className="size-4" />
@@ -1224,6 +1382,57 @@ export default function SettingsPage() {
             <Button type="button" onClick={handleConfirmSave} disabled={isSaving}>
               {isSaving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
               Confirmar y guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isConflictDialogOpen} onOpenChange={setIsConflictDialogOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Usuarios con exceso de contadores activos</DialogTitle>
+            <DialogDescription>
+              Estos usuarios superan el maximo permitido de contadores activos segun la regla actual.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-[50vh] overflow-y-auto rounded-sm border border-border">
+            {meterConflictReport?.usuariosEnConflicto.length ? (
+              meterConflictReport.usuariosEnConflicto.map((user) => (
+                <div key={user.usuarioId} className="border-b border-border px-4 py-3 last:border-b-0">
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-foreground">
+                        {user.nombre} {user.apellido}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{user.correo}</p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">{user.totalActivos} activos</Badge>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => router.push(`/partners?partnerMeters=${user.usuarioId}&metersOpen=1`)}
+                      >
+                        Revisar contadores
+                      </Button>
+                    </div>
+                  </div>
+
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Contadores activos: {user.numerosMedidoresActivos.join(", ")}
+                  </p>
+                </div>
+              ))
+            ) : (
+              <div className="px-4 py-6 text-sm text-muted-foreground">No hay usuarios en conflicto.</div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setIsConflictDialogOpen(false)}>
+              Cerrar
             </Button>
           </DialogFooter>
         </DialogContent>
