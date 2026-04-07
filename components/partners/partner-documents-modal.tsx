@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FileUp, Loader2, X } from "lucide-react";
+import { FileUp, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,8 @@ interface PartnerDocumentsModalProps {
   onOpenChange: (open: boolean) => void;
   partnerId: string;
   partnerName?: string;
+  initialTab?: "gallery" | "upload" | "replace";
+  onTabChange?: (tab: "gallery" | "upload" | "replace") => void;
 }
 
 /**
@@ -39,19 +41,25 @@ export function PartnerDocumentsModal({
   onOpenChange,
   partnerId,
   partnerName = "Socio",
+  initialTab = "gallery",
+  onTabChange,
 }: PartnerDocumentsModalProps) {
   const [documentsList, setDocumentsList] = useState<PartnerDocumentsListDto | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState("gallery");
+  const [activeTab, setActiveTab] = useState<"gallery" | "upload" | "replace">("gallery");
   const [documentToReplace, setDocumentToReplace] = useState<PartnerDocumentDto | null>(null);
   const loadingRef = useRef(false);
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
   // Cargar documentos cuando se abre el modal
   useEffect(() => {
-    if (isOpen && !loadingRef.current) {
+    if (isOpen && partnerId && !loadingRef.current) {
       loadDocuments();
     }
-  }, [isOpen]);
+  }, [isOpen, partnerId]);
 
   const loadDocuments = async () => {
     if (loadingRef.current) return;
@@ -74,6 +82,7 @@ export function PartnerDocumentsModal({
     loadingRef.current = false;
     loadDocuments();
     setActiveTab("gallery");
+    onTabChange?.("gallery");
   };
 
   const handleDeleteSuccess = (documentId: string) => {
@@ -90,6 +99,7 @@ export function PartnerDocumentsModal({
   const handleReplaceClick = (document: PartnerDocumentDto) => {
     setDocumentToReplace(document);
     setActiveTab("replace");
+    onTabChange?.("replace");
   };
 
   const handleReplaceSuccess = () => {
@@ -97,6 +107,7 @@ export function PartnerDocumentsModal({
     loadingRef.current = false;
     loadDocuments();
     setActiveTab("gallery");
+    onTabChange?.("gallery");
   };
 
   const handleOpenChange = (open: boolean) => {
@@ -107,10 +118,17 @@ export function PartnerDocumentsModal({
     }
   };
 
+  const handleTabChange = (value: string) => {
+    const nextTab = value as "gallery" | "upload" | "replace";
+    setActiveTab(nextTab);
+    onTabChange?.(nextTab);
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="w-[92vw] sm:w-[90vw] lg:w-[85vw] max-w-280 sm:max-w-280 max-h-[88vh] overflow-hidden p-0">
         <DialogHeader>
+          <div className="border-b border-border px-6 pt-6 pb-4">
           <DialogTitle className="flex items-center gap-2">
             <FileUp className="w-5 h-5" />
             Documentos de {partnerName}
@@ -118,6 +136,7 @@ export function PartnerDocumentsModal({
           <DialogDescription>
             Carga, visualiza y administra documentos de identidad (máximo 2 por socio)
           </DialogDescription>
+          </div>
         </DialogHeader>
 
         {isLoading ? (
@@ -125,8 +144,8 @@ export function PartnerDocumentsModal({
             <Loader2 className="w-8 h-8 animate-spin text-primary" />
           </div>
         ) : (
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-4">
-            <TabsList className="grid w-full grid-cols-3">
+          <Tabs value={activeTab} onValueChange={handleTabChange} className="px-6 pb-6">
+            <TabsList className="mt-4 grid w-full grid-cols-3">
               <TabsTrigger value="gallery">
                 Documentos
                 {documentsList && documentsList.totalCount > 0 && (
@@ -136,18 +155,19 @@ export function PartnerDocumentsModal({
                 )}
               </TabsTrigger>
               <TabsTrigger value="upload">Cargar</TabsTrigger>
-              <TabsTrigger value="replace" disabled={!documentToReplace}>
+              <TabsTrigger value="replace">
                 Reemplazar
               </TabsTrigger>
             </TabsList>
 
             {/* Gallery Tab */}
-            <TabsContent value="gallery" className="space-y-4">
+            <TabsContent value="gallery" className="space-y-4 overflow-y-auto max-h-[64vh] pr-1">
               {documentsList && (
                 <DocumentGallery
                   documents={documentsList.documents}
                   onDelete={handleDeleteSuccess}
                   onReplace={handleReplaceClick}
+                  partnerName={partnerName}
                   onRefresh={() => {
                     loadingRef.current = false;
                     loadDocuments();
@@ -158,7 +178,7 @@ export function PartnerDocumentsModal({
             </TabsContent>
 
             {/* Upload Tab */}
-            <TabsContent value="upload" className="space-y-4">
+            <TabsContent value="upload" className="space-y-4 overflow-y-auto max-h-[64vh] pr-1">
               <p className="text-sm text-gray-600 mb-4">
                 {documentsList && documentsList.totalCount >= 2
                   ? "Máximo de documentos alcanzado. Reemplaza o elimina uno existente."
@@ -172,15 +192,19 @@ export function PartnerDocumentsModal({
             </TabsContent>
 
             {/* Replace Tab */}
-            {documentToReplace && (
-              <TabsContent value="replace" className="space-y-4">
+            <TabsContent value="replace" className="space-y-4 overflow-y-auto max-h-[64vh] pr-1">
+              {documentToReplace ? (
                 <ReplaceDocumentForm
                   document={documentToReplace}
                   onSuccess={handleReplaceSuccess}
                   isLoading={isLoading}
                 />
-              </TabsContent>
-            )}
+              ) : (
+                <div className="rounded-md border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                  Selecciona primero un documento desde la pestaña Documentos usando el botón Reemplazar.
+                </div>
+              )}
+            </TabsContent>
           </Tabs>
         )}
       </DialogContent>

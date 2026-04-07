@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Eye, FileUp, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, FileUp, Gauge, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, TriangleAlert } from "lucide-react";
 
 import {
   AlertDialog,
@@ -23,8 +23,14 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiClientError } from "@/lib/api/client";
 import { showToast } from "@/lib/hooks/use-toast";
-import { usersAdminService } from "@/lib/services";
-import type { AdminUserDetailDto, AdminUserListItemDto, AdminUserPaginatedResponseDto } from "@/lib/types";
+import { metersService, usersAdminService } from "@/lib/services";
+import type {
+  AdminUserDetailDto,
+  AdminUserListItemDto,
+  AdminUserPaginatedResponseDto,
+  MeterListResponseDto,
+  MeterRuleConflictReportDto,
+} from "@/lib/types";
 import { PartnerDocumentsModal } from "./partner-documents-modal";
 
 const PAGE_SIZE = 20;
@@ -111,6 +117,18 @@ function formatPhone(value: string): string {
   return `${localDigits.slice(0, 4)}-${localDigits.slice(4)}`;
 }
 
+function normalizeDocumentsTab(value: string | null): "gallery" | "upload" | "replace" {
+  if (value === "upload" || value === "replace") {
+    return value;
+  }
+
+  return "gallery";
+}
+
+function normalizeMetersOpen(value: string | null): boolean {
+  return value === "1";
+}
+
 export function PartnersPageClient() {
   const router = useRouter();
   const pathname = usePathname();
@@ -132,6 +150,15 @@ export function PartnersPageClient() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [documentsModalOpen, setDocumentsModalOpen] = useState(false);
+  const [metersOpen, setMetersOpen] = useState(false);
+  const [documentsModalTab, setDocumentsModalTab] = useState<"gallery" | "upload" | "replace">(
+    normalizeDocumentsTab(searchParams.get("docsTab")),
+  );
+  const [metersData, setMetersData] = useState<MeterListResponseDto | null>(null);
+  const [isMetersLoading, setIsMetersLoading] = useState(false);
+  const [isAssigningMeter, setIsAssigningMeter] = useState(false);
+  const [isUpdatingMeterStatus, setIsUpdatingMeterStatus] = useState<string | null>(null);
+  const [meterConflictReport, setMeterConflictReport] = useState<MeterRuleConflictReportDto | null>(null);
 
   const [selectedUser, setSelectedUser] = useState<AdminUserDetailDto | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
@@ -225,6 +252,107 @@ export function PartnersPageClient() {
     void loadUsers(page);
   }, [page]);
 
+  useEffect(() => {
+    void loadMeterConflicts();
+  }, []);
+
+  useEffect(() => {
+    setDocumentsModalTab(normalizeDocumentsTab(searchParams.get("docsTab")));
+  }, [searchParams]);
+
+  useEffect(() => {
+    const partnerIdFromUrl = searchParams.get("partnerDocs");
+    if (!partnerIdFromUrl) {
+      return;
+    }
+
+    if (selectedUser?.id === partnerIdFromUrl) {
+      setDocumentsModalOpen(true);
+      return;
+    }
+
+    const matchingUser = users.find((user) => user.id === partnerIdFromUrl);
+    if (matchingUser) {
+      setSelectedUser(matchingUser as unknown as AdminUserDetailDto);
+      setDocumentsModalOpen(true);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const detail = await usersAdminService.getById(partnerIdFromUrl);
+        setSelectedUser(detail);
+        setDocumentsModalOpen(true);
+      } catch {
+        showToast("error", "No se pudo abrir el modal de documentos desde la URL.");
+      }
+    })();
+  }, [searchParams, selectedUser?.id, users]);
+
+  useEffect(() => {
+    const partnerIdFromUrl = searchParams.get("partnerMeters");
+    const shouldOpen = normalizeMetersOpen(searchParams.get("metersOpen"));
+
+    if (!partnerIdFromUrl || !shouldOpen) {
+      return;
+    }
+
+    if (selectedUser?.id === partnerIdFromUrl) {
+      setMetersOpen(true);
+      void loadMetersForUser(partnerIdFromUrl);
+      return;
+    }
+
+    const matchingUser = users.find((user) => user.id === partnerIdFromUrl);
+    if (matchingUser) {
+      setSelectedUser(matchingUser as unknown as AdminUserDetailDto);
+      setMetersOpen(true);
+      void loadMetersForUser(partnerIdFromUrl);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const detail = await usersAdminService.getById(partnerIdFromUrl);
+        setSelectedUser(detail);
+        setMetersOpen(true);
+        await loadMetersForUser(partnerIdFromUrl);
+      } catch {
+        showToast("error", "No se pudo abrir el modal de contadores desde la URL.");
+      }
+    })();
+  }, [searchParams, selectedUser?.id, users]);
+
+  const updateDocumentsUrl = (partnerId: string | null, tab: "gallery" | "upload" | "replace" = "gallery") => {
+    const params = new URLSearchParams(searchParams.toString());
+
+    if (!partnerId) {
+      params.delete("partnerDocs");
+      params.delete("docsTab");
+    } else {
+      params.set("partnerDocs", partnerId);
+      params.set("docsTab", tab);
+    }
+
+    const nextQuery = params.toString();
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+  };
+
+  const updateMetersUrl = (partnerId: string | null, open: boolean) => {
+    const params = new URLSearchParams(searchParams.toString());
+
+    if (!partnerId || !open) {
+      params.delete("partnerMeters");
+      params.delete("metersOpen");
+    } else {
+      params.set("partnerMeters", partnerId);
+      params.set("metersOpen", "1");
+    }
+
+    const nextQuery = params.toString();
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+  };
+
   const handleSearch = async () => {
     if (dui.trim() && !isValidDui(dui.trim())) {
       showToast("error", "El DUI debe tener el formato 00000000-0.");
@@ -243,6 +371,7 @@ export function PartnersPageClient() {
 
   const handleReload = async () => {
     await loadUsers(page, true);
+    await loadMeterConflicts();
     showToast("info", "Listado actualizado.");
   };
 
@@ -351,6 +480,7 @@ export function PartnersPageClient() {
       await loadUsers(1, true);
       setPage(1);
       updateUrl(1);
+      setCreateOpen(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : "No se pudo crear el usuario.";
       showToast("error", message);
@@ -387,6 +517,7 @@ export function PartnersPageClient() {
 
     setIsSubmitting(true);
     try {
+      const estadoAnterior = selectedUser.activo;
       const updated = await usersAdminService.update(selectedUser.id, {
         nombre: form.nombre.trim(),
         apellido: form.apellido.trim(),
@@ -398,8 +529,16 @@ export function PartnersPageClient() {
       });
 
       setSelectedUser(updated);
-      showToast("success", "Usuario actualizado.");
+      if (estadoAnterior && !updated.activo) {
+        showToast("warning", "Usuario desactivado: se desactivaron sus contadores y queda fuera del flujo operativo.");
+      } else if (!estadoAnterior && updated.activo) {
+        showToast("success", "Usuario reactivado: se reactivaron sus contadores segun la regla vigente.");
+      } else {
+        showToast("success", "Usuario actualizado.");
+      }
+
       await loadUsers(page, true);
+      await loadMeterConflicts();
       setEditOpen(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : "No se pudo actualizar el usuario.";
@@ -452,6 +591,115 @@ export function PartnersPageClient() {
     setForm((prev) => ({ ...prev, [key]: nextValue }));
   };
 
+  const openDocumentsDialog = (user: AdminUserListItemDto) => {
+    setSelectedUser(user as unknown as AdminUserDetailDto);
+    setDocumentsModalOpen(true);
+    const nextTab = "gallery" as const;
+    setDocumentsModalTab(nextTab);
+    updateDocumentsUrl(user.id, nextTab);
+  };
+
+  const loadMetersForUser = async (userId: string) => {
+    setIsMetersLoading(true);
+    try {
+      const listResult = await metersService.listByUsuario(userId);
+      setMetersData(listResult);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudieron cargar los contadores.";
+      showToast("error", message);
+    } finally {
+      setIsMetersLoading(false);
+    }
+  };
+
+  const loadMeterConflicts = async () => {
+    try {
+      const report = await metersService.getActiveConflicts();
+      setMeterConflictReport(report);
+    } catch {
+      setMeterConflictReport(null);
+    }
+  };
+
+  const openMetersDialog = async (user: AdminUserListItemDto) => {
+    setSelectedUser(user as unknown as AdminUserDetailDto);
+    setMetersOpen(true);
+    updateMetersUrl(user.id, true);
+    await loadMetersForUser(user.id);
+  };
+
+  const handleAssignMeter = async () => {
+    if (!selectedUser) {
+      return;
+    }
+
+    setIsAssigningMeter(true);
+    try {
+      const response = await metersService.assign(selectedUser.id);
+      showToast("success", response.message);
+      await loadMetersForUser(selectedUser.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo asignar el contador.";
+      showToast("error", message);
+    } finally {
+      setIsAssigningMeter(false);
+    }
+  };
+
+  const handleUpdateMeterStatus = async (meterId: string, activo: boolean) => {
+    if (!selectedUser) {
+      return;
+    }
+
+    setIsUpdatingMeterStatus(meterId);
+    try {
+      const response = await metersService.updateStatus(meterId, activo);
+      showToast("success", response.message);
+      await loadMetersForUser(selectedUser.id);
+      await loadMeterConflicts();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo actualizar el estado del contador.";
+      showToast("error", message);
+    } finally {
+      setIsUpdatingMeterStatus(null);
+    }
+  };
+
+  const handleDocumentsModalOpenChange = (open: boolean) => {
+    setDocumentsModalOpen(open);
+    if (!open) {
+      updateDocumentsUrl(null);
+    } else if (selectedUser?.id) {
+      updateDocumentsUrl(selectedUser.id, documentsModalTab);
+    }
+  };
+
+  const handleDocumentsTabChange = (tab: "gallery" | "upload" | "replace") => {
+    setDocumentsModalTab(tab);
+    if (selectedUser?.id) {
+      updateDocumentsUrl(selectedUser.id, tab);
+    }
+  };
+
+  const handleMetersModalOpenChange = (open: boolean) => {
+    setMetersOpen(open);
+    if (!open) {
+      updateMetersUrl(null, false);
+      return;
+    }
+
+    if (selectedUser?.id) {
+      updateMetersUrl(selectedUser.id, true);
+    }
+  };
+
+  const maximoActivosPermitidos = metersData?.maximoActivosPermitidos
+    ?? (metersData?.permitirMultiplesContadores
+      ? (metersData?.maximoContadoresPorUsuario ?? 1)
+      : 1);
+  const excedeReglaActivos = (metersData?.excedeReglaActivos ?? false)
+    || ((metersData?.totalActivos ?? 0) > maximoActivosPermitidos);
+
   return (
     <div className="space-y-6">
       <header className="flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-end lg:justify-between">
@@ -482,6 +730,35 @@ export function PartnersPageClient() {
           <CardDescription>Filtra por DUI, nombre, correo o estado sin cargar todos los usuarios de una sola vez.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 pt-5">
+          {meterConflictReport && meterConflictReport.totalUsuariosEnConflicto > 0 ? (
+            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+              <div className="flex items-start gap-2">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                <div>
+                  <p>
+                    Hay {meterConflictReport.totalUsuariosEnConflicto} usuario(s) con mas de {meterConflictReport.maximoActivosPermitidos} contador(es) activo(s), no concuerda con la regla actual.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        const first = meterConflictReport.usuariosEnConflicto[0];
+                        if (!first) {
+                          return;
+                        }
+
+                        router.push(`/partners?partnerMeters=${first.usuarioId}&metersOpen=1`);
+                      }}
+                    >
+                      Revisar primer caso
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <div className="space-y-2">
               <Label htmlFor="dui">DUI</Label>
@@ -584,13 +861,19 @@ export function PartnersPageClient() {
                             size="sm" 
                             variant="outline" 
                             className="rounded-full px-4"
-                            onClick={() => {
-                              setSelectedUser(user as unknown as AdminUserDetailDto);
-                              setDocumentsModalOpen(true);
-                            }}
+                            onClick={() => openDocumentsDialog(user)}
                             title="Gestionar documentos"
                           >
                             <FileUp className="size-4" /> Documentos
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="rounded-full px-4"
+                            onClick={() => void openMetersDialog(user)}
+                            title="Gestionar contadores"
+                          >
+                            <Gauge className="size-4" /> Contadores
                           </Button>
                           <Button size="sm" variant="destructive" className="rounded-full px-4" onClick={() => void openDeleteDialog(user.id)}>
                             <Trash2 className="size-4" /> Eliminar
@@ -749,11 +1032,137 @@ export function PartnersPageClient() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <Dialog open={metersOpen} onOpenChange={handleMetersModalOpenChange}>
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Contadores del socio</DialogTitle>
+            <DialogDescription>
+              {selectedUser
+                ? `Gestion de contadores para ${selectedUser.nombre} ${selectedUser.apellido}.`
+                : "Gestion de contadores por socio."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {isMetersLoading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="size-5 animate-spin" />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid gap-3 rounded-md border border-border bg-muted/20 p-4 text-sm md:grid-cols-3">
+                <div>
+                  <p className="text-muted-foreground">NIU</p>
+                  <p className="font-semibold">{metersData?.niu ?? "-"}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Contadores del usuario</p>
+                  <p className="font-semibold">{metersData?.total ?? 0}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Activos</p>
+                  <p className="font-semibold">{metersData?.totalActivos ?? 0}</p>
+                </div>
+              </div>
+
+              <div className="rounded-md border border-border bg-background/80 p-3 text-sm text-muted-foreground">
+                <p>
+                  NIU es el numero unico del usuario en su tenant (no es por contador). Cada contador tiene su propio numero de contador.
+                </p>
+                <p className="mt-1">
+                  Regla actual: {metersData?.permitirMultiplesContadores ? "multiples habilitados" : "solo un contador"}
+                  {" "}(maximo: {metersData?.maximoContadoresPorUsuario ?? 1}).
+                </p>
+              </div>
+
+              {excedeReglaActivos ? (
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+                  <div className="flex items-start gap-2">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    <p>
+                      Este socio tiene {metersData?.totalActivos ?? 0} contador(es) activo(s) y el maximo permitido actual es {maximoActivosPermitidos}. Debes desactivar al menos uno para cumplir la regla.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="rounded-md border border-border overflow-hidden">
+                <Table>
+                  <TableHeader className="bg-muted/50">
+                    <TableRow>
+                      <TableHead># Contador</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead>Fecha de creacion</TableHead>
+                      <TableHead className="text-right">Acciones</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {metersData?.items.length ? (
+                      metersData.items.map((meter) => (
+                        <TableRow key={meter.id}>
+                          <TableCell className="font-medium">{meter.numeroMedidor}</TableCell>
+                          <TableCell>
+                            <Badge variant={meter.activo ? "default" : "outline"}>
+                              {meter.activo ? "Activo" : "Inactivo"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {new Date(meter.fechaCreacion).toLocaleDateString("es-SV")}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={meter.activo ? "outline" : "default"}
+                              onClick={() => void handleUpdateMeterStatus(meter.id, !meter.activo)}
+                              disabled={isUpdatingMeterStatus === meter.id}
+                            >
+                              {isUpdatingMeterStatus === meter.id ? (
+                                <Loader2 className="size-4 animate-spin" />
+                              ) : meter.activo ? (
+                                "Desactivar"
+                              ) : (
+                                "Activar"
+                              )}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={4} className="text-center text-muted-foreground">
+                          Aun no hay contadores asignados para este socio.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" className="rounded-full px-5" onClick={() => setMetersOpen(false)}>
+              Cerrar
+            </Button>
+            <Button
+              type="button"
+              className="rounded-full px-5"
+              onClick={() => void handleAssignMeter()}
+              disabled={isMetersLoading || isAssigningMeter || !selectedUser || !(metersData?.puedeAgregarOtro ?? false)}
+            >
+              {isAssigningMeter ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Agregar contador
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <PartnerDocumentsModal
         isOpen={documentsModalOpen}
-        onOpenChange={setDocumentsModalOpen}
+        onOpenChange={handleDocumentsModalOpenChange}
         partnerId={selectedUser?.id ?? ""}
         partnerName={selectedUser ? `${selectedUser.nombre} ${selectedUser.apellido}` : ""}
+        initialTab={documentsModalTab}
+        onTabChange={handleDocumentsTabChange}
       />
     </div>
   );

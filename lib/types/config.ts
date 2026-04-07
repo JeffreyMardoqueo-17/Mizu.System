@@ -22,6 +22,8 @@ export interface TenantConfigDto {
   multaRetraso: number;
   multaNoAsistirReunion: number;
   multaNoAsistirTrabajo: number;
+  permitirMultiplesContadores: boolean;
+  maximoContadoresPorUsuario: number;
 }
 
 export interface UpdateTenantConfigDto {
@@ -39,4 +41,6 @@ export interface UpdateTenantConfigDto {
   multaRetraso: number;
   multaNoAsistirReunion: number;
   multaNoAsistirTrabajo: number;
+  permitirMultiplesContadores: boolean;
+  maximoContadoresPorUsuario: number;
 }

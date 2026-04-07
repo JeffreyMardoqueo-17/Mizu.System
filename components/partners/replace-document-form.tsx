@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { showToast } from "@/lib/hooks/use-toast";
 import { partnerDocumentsService } from "@/lib/services/partner-documents.service";
 import type { PartnerDocumentDto, FileUploadState } from "@/lib/types/partner-documents";
+import { DocumentImageCropper } from "./document-image-cropper";
 
 interface ReplaceDocumentFormProps {
   document: PartnerDocumentDto;
@@ -27,6 +28,7 @@ export function ReplaceDocumentForm({
 }: ReplaceDocumentFormProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const [uploadState, setUploadState] = useState<FileUploadState>({
     isLoading: false,
     progress: 0,
@@ -60,6 +62,12 @@ export function ReplaceDocumentForm({
       return;
     }
 
+    if (cropSourceUrl) {
+      URL.revokeObjectURL(cropSourceUrl);
+    }
+
+    const sourceUrl = URL.createObjectURL(file);
+    setCropSourceUrl(sourceUrl);
     setSelectedFile(file);
     setUploadState({ isLoading: false, progress: 0, error: null });
   };
@@ -79,6 +87,10 @@ export function ReplaceDocumentForm({
 
       // Limpiar
       setSelectedFile(null);
+      if (cropSourceUrl) {
+        URL.revokeObjectURL(cropSourceUrl);
+      }
+      setCropSourceUrl(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -96,11 +108,19 @@ export function ReplaceDocumentForm({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (cropSourceUrl) {
+        URL.revokeObjectURL(cropSourceUrl);
+      }
+    };
+  }, [cropSourceUrl]);
+
   return (
     <div className="space-y-4">
       {/* Document Preview */}
       <Card className="overflow-hidden">
-        <div className="bg-gray-100 h-48 overflow-hidden">
+        <div className="bg-gray-100 h-56 overflow-hidden">
           <img
             src={document.documentUrl}
             alt={document.documentType}
@@ -126,7 +146,7 @@ export function ReplaceDocumentForm({
           {/* Error Alert */}
           {uploadState.error && (
             <div className="flex items-start gap-3 p-3 bg-red-50 border border-red-200 rounded-md">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <p className="text-sm text-red-700">{uploadState.error}</p>
             </div>
           )}
@@ -134,7 +154,7 @@ export function ReplaceDocumentForm({
           {/* File Input */}
           <div className="space-y-2">
             <Label htmlFor="replace-file">Selecciona nuevo archivo</Label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 ref={fileInputRef}
                 id="replace-file"
@@ -158,6 +178,20 @@ export function ReplaceDocumentForm({
               </p>
             )}
           </div>
+
+          {cropSourceUrl ? (
+            <DocumentImageCropper
+              sourceUrl={cropSourceUrl}
+              fileName={selectedFile?.name || "documento-reemplazo"}
+              onKeepOriginal={() => {
+                showToast("info", "Se usara la imagen original para el reemplazo.");
+              }}
+              onApply={(croppedFile) => {
+                setSelectedFile(croppedFile);
+                showToast("success", "Recorte aplicado al documento de reemplazo.");
+              }}
+            />
+          ) : null}
 
           {/* Replace Button */}
           <Button

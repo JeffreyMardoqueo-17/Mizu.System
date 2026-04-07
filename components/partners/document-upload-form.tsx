@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { showToast } from "@/lib/hooks/use-toast";
 import { partnerDocumentsService } from "@/lib/services/partner-documents.service";
+import { DocumentImageCropper } from "./document-image-cropper";
 import type {
   DocumentType,
   DocumentDisplayOrder,
@@ -38,6 +39,8 @@ export function DocumentUploadForm({
 }: DocumentUploadFormProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [originalFileName, setOriginalFileName] = useState<string>("");
+  const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const [documentType, setDocumentType] = useState<DocumentType>("DUI");
   const [displayOrder, setDisplayOrder] = useState<DocumentDisplayOrder>(1);
   const [uploadState, setUploadState] = useState<FileUploadState>({
@@ -73,6 +76,13 @@ export function DocumentUploadForm({
       return;
     }
 
+    if (cropSourceUrl) {
+      URL.revokeObjectURL(cropSourceUrl);
+    }
+
+    const sourceUrl = URL.createObjectURL(file);
+    setCropSourceUrl(sourceUrl);
+    setOriginalFileName(file.name);
     setSelectedFile(file);
     setUploadState({ isLoading: false, progress: 0, error: null });
   };
@@ -97,6 +107,11 @@ export function DocumentUploadForm({
 
       // Limpiar formulario
       setSelectedFile(null);
+      if (cropSourceUrl) {
+        URL.revokeObjectURL(cropSourceUrl);
+      }
+      setCropSourceUrl(null);
+      setOriginalFileName("");
       setDocumentType("DUI");
       setDisplayOrder(1);
       if (fileInputRef.current) {
@@ -116,6 +131,14 @@ export function DocumentUploadForm({
     }
   }; 
 
+  useEffect(() => {
+    return () => {
+      if (cropSourceUrl) {
+        URL.revokeObjectURL(cropSourceUrl);
+      }
+    };
+  }, [cropSourceUrl]);
+
   return (
     <div className="space-y-4">
       <Card className="p-6 border border-dashed">
@@ -125,7 +148,7 @@ export function DocumentUploadForm({
           {/* Error Alert */}
           {uploadState.error && (
             <div className="flex items-start gap-3 p-3 bg-red-50 border border-red-200 rounded-md">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <p className="text-sm text-red-700">{uploadState.error}</p>
             </div>
           )}
@@ -173,7 +196,7 @@ export function DocumentUploadForm({
           {/* File Input */}
           <div className="space-y-2">
             <Label htmlFor="file-upload">Selecciona un archivo</Label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 ref={fileInputRef}
                 id="file-upload"
@@ -197,6 +220,20 @@ export function DocumentUploadForm({
               </p>
             )}
           </div>
+
+          {cropSourceUrl ? (
+            <DocumentImageCropper
+              sourceUrl={cropSourceUrl}
+              fileName={originalFileName || "documento"}
+              onKeepOriginal={() => {
+                showToast("info", "Se usara la imagen original.");
+              }}
+              onApply={(croppedFile) => {
+                setSelectedFile(croppedFile);
+                showToast("success", "Recorte aplicado. Se cargara el archivo ajustado.");
+              }}
+            />
+          ) : null}
 
           {/* Upload Help Text */}
           <div className="text-xs text-gray-500 border-t pt-3">

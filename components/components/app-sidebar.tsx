@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   Activity,
   ChevronRight,
+  CircleDollarSign,
   Droplets,
   LayoutDashboard,
   LogOut,
@@ -67,6 +68,13 @@ const navSections: NavSection[] = [
       { title: "Sensores", url: "/dashboard/sensors" },
       { title: "Mediciones", url: "/dashboard/measurements" },
       { title: "Alertas", url: "/dashboard/alerts" },
+    ],
+  },
+  {
+    title: "Financiero",
+    icon: CircleDollarSign,
+    items: [
+      { title: "Facturacion", url: "/finanzas" },
     ],
   },
 ];

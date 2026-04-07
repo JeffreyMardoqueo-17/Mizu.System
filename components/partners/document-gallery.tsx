@@ -5,10 +5,12 @@ import {
   Download,
   Eye,
   FileImage,
+  FileText,
   Loader2,
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import { jsPDF } from "jspdf";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -31,6 +33,7 @@ interface DocumentGalleryProps {
   onDelete: (documentId: string) => void;
   onReplace: (document: PartnerDocumentDto) => void;
   onRefresh: () => void;
+  partnerName?: string;
   isLoading?: boolean;
 }
 
@@ -43,11 +46,13 @@ export function DocumentGallery({
   onDelete,
   onReplace,
   onRefresh,
+  partnerName = "partner",
   isLoading = false,
 }: DocumentGalleryProps) {
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [deleteDocumentId, setDeleteDocumentId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const handleViewImage = (documentUrl: string) => {
     setImagePreviewUrl(documentUrl);
@@ -82,6 +87,88 @@ export function DocumentGallery({
     document.body.removeChild(link);
   };
 
+  const blobToDataUrl = async (blob: Blob): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("No fue posible procesar una imagen para PDF."));
+      reader.readAsDataURL(blob);
+    });
+  };
+
+  const getImageDimensions = async (dataUrl: string): Promise<{ width: number; height: number }> => {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve({ width: image.width, height: image.height });
+      image.onerror = () => reject(new Error("No fue posible leer dimensiones de imagen."));
+      image.src = dataUrl;
+    });
+  };
+
+  const handleDownloadCombinedPdf = async () => {
+    if (documents.length === 0) {
+      return;
+    }
+
+    setIsGeneratingPdf(true);
+    try {
+      const orderedDocs = [...documents].sort((a, b) => a.displayOrder - b.displayOrder);
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 10;
+      const headerHeight = 16;
+      const gap = 4;
+      const slotHeight = (pageHeight - margin * 2 - headerHeight - gap * Math.max(0, orderedDocs.length - 1)) / orderedDocs.length;
+
+      for (let index = 0; index < orderedDocs.length; index += 1) {
+        const doc = orderedDocs[index];
+        const response = await fetch(doc.documentUrl, { mode: "cors" });
+        if (!response.ok) {
+          throw new Error(`No se pudo descargar la imagen ${doc.fileName}.`);
+        }
+
+        const blob = await response.blob();
+        const dataUrl = await blobToDataUrl(blob);
+        const dimensions = await getImageDimensions(dataUrl);
+
+        const contentWidth = pageWidth - margin * 2;
+        const contentHeight = slotHeight;
+        const ratio = Math.min(contentWidth / dimensions.width, contentHeight / dimensions.height);
+        const imageWidth = dimensions.width * ratio;
+        const imageHeight = dimensions.height * ratio;
+        const imageX = (pageWidth - imageWidth) / 2;
+        const slotY = margin + headerHeight + index * (slotHeight + gap);
+        const imageY = slotY + (slotHeight - imageHeight) / 2;
+
+        if (index === 0) {
+          pdf.setFontSize(12);
+          pdf.text(`Documentos de identidad - ${partnerName}`, margin, margin + 5);
+        }
+
+        pdf.setFontSize(9);
+        pdf.text(`Documento ${index + 1} (${doc.documentType})`, margin, slotY - 1);
+        pdf.addImage(dataUrl, "JPEG", imageX, imageY, imageWidth, imageHeight);
+      }
+
+      const safePartnerName = partnerName
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-zA-Z0-9\s-]/g, "")
+        .trim()
+        .replace(/\s+/g, "-")
+        .toLowerCase() || "partner";
+      pdf.save(`${safePartnerName}-${orderedDocs.length}-documentos.pdf`);
+      showToast("success", "PDF combinado generado correctamente.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo generar el PDF.";
+      showToast("error", message);
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
   if (documents.length === 0) {
     return (
       <Card className="p-8 text-center">
@@ -97,18 +184,29 @@ export function DocumentGallery({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="font-semibold text-lg">Documentos Cargados ({documents.length})</h3>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onRefresh}
-          disabled={isLoading}
-        >
-          <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-        </Button>
+        <h3 className="font-semibold text-lg text-foreground">Documentos Cargados ({documents.length})</h3>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleDownloadCombinedPdf()}
+            disabled={isLoading || isGeneratingPdf}
+          >
+            {isGeneratingPdf ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
+            Descargar PDF
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onRefresh}
+            disabled={isLoading}
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}
@@ -229,52 +327,52 @@ function DocumentCard({
       </div>
 
       {/* Document Info */}
-      <div className="p-4">
-        <h4 className="font-semibold text-sm mb-1">{document.documentType}</h4>
-        <p className="text-xs text-gray-500 mb-2 truncate">{document.fileName}</p>
-        <div className="text-xs text-gray-600 mb-3">
+      <div className="p-4 space-y-3">
+        <h4 className="font-semibold text-sm mb-1 text-foreground">{document.documentType}</h4>
+        <p className="text-xs text-muted-foreground mb-2 truncate">{document.fileName}</p>
+        <div className="text-xs text-muted-foreground space-y-1">
           <p>Posición: {document.displayOrder}</p>
           <p>Cargado: {formatDate(document.fechaCreacion)}</p>
           <p>Tamaño: {(document.fileSizeBytes / 1024).toFixed(2)} KB</p>
         </div>
 
         {/* Actions */}
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={onPreview}
-            className="flex-1"
+            className="w-full justify-start border-border/70 bg-background/70 hover:bg-accent"
             title="Ver documento"
           >
-            <Eye className="w-4 h-4" />
+            <Eye className="w-4 h-4" /> Ver
           </Button>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={onDownload}
-            className="flex-1"
+            className="w-full justify-start border-border/70 bg-background/70 hover:bg-accent"
             title="Descargar"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4" /> Descargar
           </Button>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={onReplace}
-            className="flex-1"
+            className="w-full justify-start border-primary/40 bg-primary/5 text-foreground hover:bg-primary/15"
             title="Reemplazar"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-4 h-4" /> Reemplazar
           </Button>
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={onDelete}
-            className="flex-1 text-red-600 hover:text-red-700 hover:bg-red-50"
+            className="w-full justify-start border-red-500/40 text-red-600 hover:text-red-500 hover:bg-red-500/10"
             title="Eliminar"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-4 h-4" /> Eliminar
           </Button>
         </div>
       </div>
