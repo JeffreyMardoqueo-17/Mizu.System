@@ -11,7 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { showToast } from "@/lib/hooks/use-toast";
+import { ApiClientError } from "@/lib/api/client";
 import { authService } from "@/lib/services/auth";
 
 export default function LoginPage() {
@@ -20,6 +30,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [showBlockedDialog, setShowBlockedDialog] = useState(false);
+  const [blockedMessage, setBlockedMessage] = useState("No puedes ingresar hasta que el administrador habilite la directiva.");
   const [errors, setErrors] = useState<{ correo?: string; password?: string }>({});
 
   const validateForm = () => {
@@ -53,8 +65,13 @@ export default function LoginPage() {
       showToast("success", "Bienvenido a Mizu");
       router.push("/dashboard");
     } catch (error: unknown) {
-      const err = error as { message?: string };
-      showToast("error", err.message || "Credenciales incorrectas");
+      if (error instanceof ApiClientError && error.code === "DIRECTIVA_NOT_ACTIVE") {
+        setBlockedMessage(error.message || "No puedes ingresar hasta que el administrador habilite la directiva.");
+        setShowBlockedDialog(true);
+      } else {
+        const err = error as { message?: string };
+        showToast("error", err.message || "Credenciales incorrectas");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -209,6 +226,20 @@ export default function LoginPage() {
           </Card>
         </div>
       </div>
+
+      <AlertDialog open={showBlockedDialog} onOpenChange={setShowBlockedDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Acceso no disponible</AlertDialogTitle>
+            <AlertDialogDescription>
+              {blockedMessage}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setShowBlockedDialog(false)}>Entendido</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

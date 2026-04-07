@@ -54,6 +54,39 @@ const steps = [
   { number: 2, title: "Administrador", description: "Perfil principal" },
 ];
 
+const COUNTRY_CODE = "+503";
+const GMAIL_SUFFIX = "@gmail.com";
+
+function normalizeDuiInput(value: string): string {
+  const digits = value.replace(/\D/g, "").slice(0, 9);
+  if (digits.length <= 8) {
+    return digits;
+  }
+
+  return `${digits.slice(0, 8)}-${digits.slice(8)}`;
+}
+
+function normalizePhoneInput(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  const localDigits = digits.length > 8 ? digits.slice(-8) : digits;
+
+  if (localDigits.length <= 4) {
+    return localDigits;
+  }
+
+  return `${localDigits.slice(0, 4)}-${localDigits.slice(4, 8)}`;
+}
+
+function sanitizeNameInput(value: string): string {
+  return value.replace(/[^\p{L}\s]/gu, "");
+}
+
+function normalizeGmailEmailInput(value: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9@.]/g, "");
+  const localPart = cleaned.split("@")[0] ?? "";
+  return `${localPart}${GMAIL_SUFFIX}`;
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const [step, setStep] = useState(1);
@@ -63,7 +96,7 @@ export default function RegisterPage() {
     nombre: "",
     apellido: "",
     dui: "",
-    correo: "",
+    correo: GMAIL_SUFFIX,
     telefono: "",
     direccion: "",
     password: "",
@@ -74,7 +107,22 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<RegisterErrors>({});
 
   const updateField = (field: keyof RegisterFormData, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    let nextValue = value;
+
+    if (field === "nombre" || field === "apellido") {
+      nextValue = sanitizeNameInput(value);
+    }
+    if (field === "dui") {
+      nextValue = normalizeDuiInput(value);
+    }
+    if (field === "telefono") {
+      nextValue = normalizePhoneInput(value);
+    }
+    if (field === "correo") {
+      nextValue = normalizeGmailEmailInput(value);
+    }
+
+    setFormData((prev) => ({ ...prev, [field]: nextValue }));
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
@@ -100,10 +148,14 @@ export default function RegisterPage() {
 
     if (!formData.nombre || formData.nombre.length < 2) {
       newErrors.nombre = "El nombre es requerido";
+    } else if (!/^[\p{L}\s]+$/u.test(formData.nombre.trim())) {
+      newErrors.nombre = "Solo se permiten letras en el nombre";
     }
 
     if (!formData.apellido || formData.apellido.length < 2) {
       newErrors.apellido = "El apellido es requerido";
+    } else if (!/^[\p{L}\s]+$/u.test(formData.apellido.trim())) {
+      newErrors.apellido = "Solo se permiten letras en el apellido";
     }
 
     if (!formData.dui) {
@@ -114,8 +166,8 @@ export default function RegisterPage() {
 
     if (!formData.correo) {
       newErrors.correo = "El correo electronico es requerido";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.correo)) {
-      newErrors.correo = "Ingresa un correo electronico valido";
+    } else if (!/^[a-zA-Z0-9.]+@gmail\.com$/i.test(formData.correo)) {
+      newErrors.correo = "Ingresa un correo Gmail valido (usuario@gmail.com)";
     }
 
     if (!formData.telefono) {
@@ -367,20 +419,26 @@ export default function RegisterPage() {
                           onChange={(event) => updateField("dui", event.target.value)}
                           className={errors.dui ? "border-destructive focus-visible:ring-destructive/20" : ""}
                           maxLength={10}
+                          inputMode="numeric"
                         />
                         {errors.dui ? <p className="text-sm text-destructive">{errors.dui}</p> : null}
                       </div>
 
                       <div className="space-y-2">
                         <Label htmlFor="telefono">Telefono</Label>
-                        <Input
-                          id="telefono"
-                          type="tel"
-                          placeholder="7500-0000"
-                          value={formData.telefono}
-                          onChange={(event) => updateField("telefono", event.target.value)}
-                          className={errors.telefono ? "border-destructive focus-visible:ring-destructive/20" : ""}
-                        />
+                        <div className="flex rounded-md border border-input bg-background">
+                          <span className="inline-flex items-center border-r border-input px-3 text-sm text-muted-foreground">{COUNTRY_CODE}</span>
+                          <Input
+                            id="telefono"
+                            type="tel"
+                            placeholder="7500-0000"
+                            value={formData.telefono}
+                            onChange={(event) => updateField("telefono", event.target.value)}
+                            className={errors.telefono ? "border-0 focus-visible:ring-destructive/20" : "border-0 focus-visible:ring-0"}
+                            maxLength={9}
+                            inputMode="numeric"
+                          />
+                        </div>
                         {errors.telefono ? <p className="text-sm text-destructive">{errors.telefono}</p> : null}
                       </div>
                     </div>
@@ -389,8 +447,9 @@ export default function RegisterPage() {
                       <Label htmlFor="correo">Correo electronico</Label>
                       <Input
                         id="correo"
-                        type="email"
-                        placeholder="admin@empresa.com"
+                        type="text"
+                        inputMode="email"
+                        placeholder={`admin${GMAIL_SUFFIX}`}
                         value={formData.correo}
                         onChange={(event) => updateField("correo", event.target.value)}
                         className={errors.correo ? "border-destructive focus-visible:ring-destructive/20" : ""}

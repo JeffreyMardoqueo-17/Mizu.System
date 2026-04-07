@@ -44,6 +44,18 @@ export const roleService = {
     return permisos
   },
 
+  async crearRol(payload: { nombre: string; descripcion?: string | null }) {
+    return apiClient.post<RoleDto>('/roles', payload)
+  },
+
+  async actualizarRol(rolId: string, payload: { nombre: string; descripcion?: string | null }) {
+    return apiClient.put<RoleDto>(`/roles/${rolId}`, payload)
+  },
+
+  async eliminarRol(rolId: string) {
+    await apiClient.delete<void>(`/roles/${rolId}`)
+  },
+
   // Actualizar permisos de un rol
   async actualizarPermisosDelRol(
     rolId: string,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, FileUp, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -25,8 +25,72 @@ import { ApiClientError } from "@/lib/api/client";
 import { showToast } from "@/lib/hooks/use-toast";
 import { usersAdminService } from "@/lib/services";
 import type { AdminUserDetailDto, AdminUserListItemDto, AdminUserPaginatedResponseDto } from "@/lib/types";
+import { PartnerDocumentsModal } from "./partner-documents-modal";
 
 const PAGE_SIZE = 20;
+const COUNTRY_CODE = "+503";
+const GMAIL_SUFFIX = "@gmail.com";
+
+function normalizeDuiInput(value: string): string {
+  const digits = value.replace(/\D/g, "").slice(0, 9);
+  if (digits.length <= 8) {
+    return digits;
+  }
+
+  return `${digits.slice(0, 8)}-${digits.slice(8)}`;
+}
+
+function sanitizeNameInput(value: string): string {
+  return value.replace(/[^\p{L}\s]/gu, "");
+}
+
+function sanitizeEmailInput(value: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9@.]/g, "");
+  const atIndex = cleaned.indexOf("@");
+
+  if (atIndex === -1) {
+    return cleaned;
+  }
+
+  return `${cleaned.slice(0, atIndex + 1)}${cleaned.slice(atIndex + 1).replace(/@/g, "")}`;
+}
+
+function normalizeGmailEmailInput(value: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9@.]/g, "");
+  const localPart = cleaned.split("@")[0] ?? "";
+  return `${localPart}${GMAIL_SUFFIX}`;
+}
+
+function normalizePhoneInput(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  const localDigits = digits.length > 8 ? digits.slice(-8) : digits;
+
+  if (localDigits.length <= 4) {
+    return localDigits;
+  }
+
+  return `${localDigits.slice(0, 4)}-${localDigits.slice(4, 8)}`;
+}
+
+function isValidDui(value: string): boolean {
+  return /^\d{8}-\d$/.test(value);
+}
+
+function isValidName(value: string): boolean {
+  return /^[\p{L}\s]+$/u.test(value.trim());
+}
+
+function isValidEmail(value: string): boolean {
+  return /^[a-zA-Z0-9.]+@[a-zA-Z0-9.]+$/.test(value.trim());
+}
+
+function isValidGmailEmail(value: string): boolean {
+  return /^[a-zA-Z0-9.]+@gmail\.com$/i.test(value.trim());
+}
+
+function isValidPhone(value: string): boolean {
+  return /^\d{4}-\d{4}$/.test(value.trim());
+}
 
 function formatDui(value: string): string {
   const digits = value.replace(/\D/g, "");
@@ -39,11 +103,12 @@ function formatDui(value: string): string {
 
 function formatPhone(value: string): string {
   const digits = value.replace(/\D/g, "");
-  if (digits.length !== 8) {
+  const localDigits = digits.length >= 8 ? digits.slice(-8) : digits;
+  if (localDigits.length !== 8) {
     return value;
   }
 
-  return `${digits.slice(0, 4)}-${digits.slice(4)}`;
+  return `${localDigits.slice(0, 4)}-${localDigits.slice(4)}`;
 }
 
 export function PartnersPageClient() {
@@ -51,9 +116,9 @@ export function PartnersPageClient() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const [nombre, setNombre] = useState(searchParams.get("nombre") ?? "");
-  const [dui, setDui] = useState(searchParams.get("dui") ?? "");
-  const [correo, setCorreo] = useState(searchParams.get("correo") ?? "");
+  const [nombre, setNombre] = useState(sanitizeNameInput(searchParams.get("nombre") ?? ""));
+  const [dui, setDui] = useState(normalizeDuiInput(searchParams.get("dui") ?? ""));
+  const [correo, setCorreo] = useState(sanitizeEmailInput(searchParams.get("correo") ?? ""));
   const [estado, setEstado] = useState<"todos" | "activos" | "inactivos">((searchParams.get("estado") as "todos" | "activos" | "inactivos") ?? "todos");
 
   const [response, setResponse] = useState<AdminUserPaginatedResponseDto | null>(null);
@@ -66,6 +131,7 @@ export function PartnersPageClient() {
   const [viewOpen, setViewOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [documentsModalOpen, setDocumentsModalOpen] = useState(false);
 
   const [selectedUser, setSelectedUser] = useState<AdminUserDetailDto | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
@@ -74,7 +140,7 @@ export function PartnersPageClient() {
     nombre: "",
     apellido: "",
     dui: "",
-    correo: "",
+    correo: GMAIL_SUFFIX,
     telefono: "",
     direccion: "",
     activo: true,
@@ -82,19 +148,50 @@ export function PartnersPageClient() {
 
   const users = response?.items ?? [];
 
-  const updateUrl = (targetPage: number) => {
+  const updateUrl = (
+    targetPage: number,
+    filters?: {
+      nombre: string;
+      dui: string;
+      correo: string;
+      estado: "todos" | "activos" | "inactivos";
+    },
+  ) => {
+    const currentFilters = {
+      nombre: filters?.nombre ?? nombre,
+      dui: filters?.dui ?? dui,
+      correo: filters?.correo ?? correo,
+      estado: filters?.estado ?? estado,
+    };
+
     const params = new URLSearchParams();
     if (targetPage > 1) params.set("page", String(targetPage));
-    if (nombre.trim()) params.set("nombre", nombre.trim());
-    if (dui.trim()) params.set("dui", dui.trim());
-    if (correo.trim()) params.set("correo", correo.trim());
-    if (estado !== "todos") params.set("estado", estado);
+    if (currentFilters.nombre.trim()) params.set("nombre", currentFilters.nombre.trim());
+    if (currentFilters.dui.trim()) params.set("dui", currentFilters.dui.trim());
+    if (currentFilters.correo.trim()) params.set("correo", currentFilters.correo.trim());
+    if (currentFilters.estado !== "todos") params.set("estado", currentFilters.estado);
 
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
-  const loadUsers = async (targetPage: number, refresh = false) => {
+  const loadUsers = async (
+    targetPage: number,
+    refresh = false,
+    filters?: {
+      nombre: string;
+      dui: string;
+      correo: string;
+      estado: "todos" | "activos" | "inactivos";
+    },
+  ) => {
+    const currentFilters = {
+      nombre: filters?.nombre ?? nombre,
+      dui: filters?.dui ?? dui,
+      correo: filters?.correo ?? correo,
+      estado: filters?.estado ?? estado,
+    };
+
     if (refresh) {
       setIsRefreshing(true);
     } else {
@@ -105,10 +202,10 @@ export function PartnersPageClient() {
       const data = await usersAdminService.list({
         page: targetPage,
         pageSize: PAGE_SIZE,
-        nombre: nombre.trim() || undefined,
-        dui: dui.trim() || undefined,
-        correo: correo.trim() || undefined,
-        estado: estado === "todos" ? undefined : estado === "activos",
+        nombre: currentFilters.nombre.trim() || undefined,
+        dui: currentFilters.dui.trim() || undefined,
+        correo: currentFilters.correo.trim() || undefined,
+        estado: currentFilters.estado === "todos" ? undefined : currentFilters.estado === "activos",
       });
 
       setResponse(data);
@@ -129,6 +226,16 @@ export function PartnersPageClient() {
   }, [page]);
 
   const handleSearch = async () => {
+    if (dui.trim() && !isValidDui(dui.trim())) {
+      showToast("error", "El DUI debe tener el formato 00000000-0.");
+      return;
+    }
+
+    if (correo.trim() && !isValidEmail(correo.trim())) {
+      showToast("error", "El correo debe incluir @ y solo permite letras, numeros y punto.");
+      return;
+    }
+
     setPage(1);
     updateUrl(1);
     await loadUsers(1, true);
@@ -139,9 +246,28 @@ export function PartnersPageClient() {
     showToast("info", "Listado actualizado.");
   };
 
+  const handleClearFilters = async () => {
+    const emptyFilters = {
+      nombre: "",
+      dui: "",
+      correo: "",
+      estado: "todos" as const,
+    };
+
+    setNombre(emptyFilters.nombre);
+    setDui(emptyFilters.dui);
+    setCorreo(emptyFilters.correo);
+    setEstado(emptyFilters.estado);
+    setPage(1);
+
+    updateUrl(1, emptyFilters);
+    await loadUsers(1, true, emptyFilters);
+    showToast("info", "Filtros limpiados.");
+  };
+
   const openCreateDialog = () => {
     setTemporaryPassword(null);
-    setForm({ nombre: "", apellido: "", dui: "", correo: "", telefono: "", direccion: "", activo: true });
+    setForm({ nombre: "", apellido: "", dui: "", correo: GMAIL_SUFFIX, telefono: "", direccion: "", activo: true });
     setCreateOpen(true);
   };
 
@@ -161,11 +287,11 @@ export function PartnersPageClient() {
       const detail = await usersAdminService.getById(userId);
       setSelectedUser(detail);
       setForm({
-        nombre: detail.nombre,
-        apellido: detail.apellido,
-        dui: detail.dui,
+        nombre: sanitizeNameInput(detail.nombre),
+        apellido: sanitizeNameInput(detail.apellido),
+        dui: normalizeDuiInput(detail.dui),
         correo: detail.correo,
-        telefono: detail.telefono,
+        telefono: normalizePhoneInput(detail.telefono),
         direccion: detail.direccion,
         activo: detail.activo,
       });
@@ -189,6 +315,27 @@ export function PartnersPageClient() {
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+
+    if (!isValidName(form.nombre) || !isValidName(form.apellido)) {
+      showToast("error", "Nombre y apellido solo permiten letras.");
+      return;
+    }
+
+    if (!isValidDui(form.dui)) {
+      showToast("error", "El DUI debe tener el formato 00000000-0.");
+      return;
+    }
+
+    if (!isValidGmailEmail(form.correo)) {
+      showToast("error", "El correo debe ser Gmail y tener formato usuario@gmail.com.");
+      return;
+    }
+
+    if (!isValidPhone(form.telefono)) {
+      showToast("error", "El telefono debe tener formato 0000-0000.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const created = await usersAdminService.create({
@@ -215,6 +362,26 @@ export function PartnersPageClient() {
   const handleUpdate = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedUser) {
+      return;
+    }
+
+    if (!isValidName(form.nombre) || !isValidName(form.apellido)) {
+      showToast("error", "Nombre y apellido solo permiten letras.");
+      return;
+    }
+
+    if (!isValidDui(form.dui)) {
+      showToast("error", "El DUI debe tener el formato 00000000-0.");
+      return;
+    }
+
+    if (!isValidEmail(form.correo)) {
+      showToast("error", "El correo debe incluir @ y solo permite letras, numeros y punto.");
+      return;
+    }
+
+    if (!isValidPhone(form.telefono)) {
+      showToast("error", "El telefono debe tener formato 0000-0000.");
       return;
     }
 
@@ -263,7 +430,26 @@ export function PartnersPageClient() {
   };
 
   const updateForm = (key: keyof typeof form, value: string | boolean) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    if (typeof value === "boolean") {
+      setForm((prev) => ({ ...prev, [key]: value }));
+      return;
+    }
+
+    let nextValue = value;
+    if (key === "dui") {
+      nextValue = normalizeDuiInput(value);
+    }
+    if (key === "nombre" || key === "apellido") {
+      nextValue = sanitizeNameInput(value);
+    }
+    if (key === "correo") {
+      nextValue = sanitizeEmailInput(value);
+    }
+    if (key === "telefono") {
+      nextValue = normalizePhoneInput(value);
+    }
+
+    setForm((prev) => ({ ...prev, [key]: nextValue }));
   };
 
   return (
@@ -299,15 +485,32 @@ export function PartnersPageClient() {
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <div className="space-y-2">
               <Label htmlFor="dui">DUI</Label>
-              <Input id="dui" value={dui} onChange={(e) => setDui(e.target.value)} placeholder="00000000-0" />
+              <Input
+                id="dui"
+                value={dui}
+                onChange={(e) => setDui(normalizeDuiInput(e.target.value))}
+                placeholder="00000000-0"
+                maxLength={10}
+                inputMode="numeric"
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="nombre">Nombre</Label>
-              <Input id="nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Jeffrey Mardoqueo" />
+              <Input
+                id="nombre"
+                value={nombre}
+                onChange={(e) => setNombre(sanitizeNameInput(e.target.value))}
+                placeholder="Jeffrey Mardoqueo"
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="correo">Correo</Label>
-              <Input id="correo" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="usuario@dominio.com" />
+              <Input
+                id="correo"
+                value={correo}
+                onChange={(e) => setCorreo(sanitizeEmailInput(e.target.value))}
+                placeholder="usuario@dominio.com"
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="estado">Estado</Label>
@@ -324,10 +527,15 @@ export function PartnersPageClient() {
             </div>
           </div>
 
-          <Button onClick={handleSearch} disabled={isLoading} className="rounded-full px-5">
-            <Search className="size-4" />
-            Buscar
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={handleSearch} disabled={isLoading} className="rounded-full px-5">
+              <Search className="size-4" />
+              Buscar
+            </Button>
+            <Button variant="outline" onClick={handleClearFilters} disabled={isLoading || isRefreshing} className="rounded-full px-5">
+              Limpiar
+            </Button>
+          </div>
 
           <div className="rounded-md border border-border overflow-hidden">
             <Table>
@@ -371,6 +579,18 @@ export function PartnersPageClient() {
                           </Button>
                           <Button size="sm" variant="secondary" className="rounded-full px-4" onClick={() => void openEditDialog(user.id)}>
                             <Pencil className="size-4" /> Editar
+                          </Button>
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            className="rounded-full px-4"
+                            onClick={() => {
+                              setSelectedUser(user as unknown as AdminUserDetailDto);
+                              setDocumentsModalOpen(true);
+                            }}
+                            title="Gestionar documentos"
+                          >
+                            <FileUp className="size-4" /> Documentos
                           </Button>
                           <Button size="sm" variant="destructive" className="rounded-full px-4" onClick={() => void openDeleteDialog(user.id)}>
                             <Trash2 className="size-4" /> Eliminar
@@ -428,9 +648,9 @@ export function PartnersPageClient() {
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2"><Label htmlFor="create-nombre">Nombre</Label><Input id="create-nombre" required value={form.nombre} onChange={(e) => updateForm("nombre", e.target.value)} /></div>
               <div className="space-y-2"><Label htmlFor="create-apellido">Apellido</Label><Input id="create-apellido" required value={form.apellido} onChange={(e) => updateForm("apellido", e.target.value)} /></div>
-              <div className="space-y-2"><Label htmlFor="create-dui">DUI</Label><Input id="create-dui" required value={form.dui} onChange={(e) => updateForm("dui", e.target.value)} placeholder="00000000-0" /></div>
-              <div className="space-y-2"><Label htmlFor="create-correo">Correo</Label><Input id="create-correo" type="email" required value={form.correo} onChange={(e) => updateForm("correo", e.target.value)} /></div>
-              <div className="space-y-2"><Label htmlFor="create-telefono">Telefono</Label><Input id="create-telefono" required value={form.telefono} onChange={(e) => updateForm("telefono", e.target.value)} placeholder="0000-0000" /></div>
+              <div className="space-y-2"><Label htmlFor="create-dui">DUI</Label><Input id="create-dui" required value={form.dui} onChange={(e) => updateForm("dui", e.target.value)} placeholder="00000000-0" maxLength={10} inputMode="numeric" /></div>
+              <div className="space-y-2"><Label htmlFor="create-correo">Correo</Label><Input id="create-correo" type="text" inputMode="email" required value={form.correo} onChange={(e) => updateForm("correo", normalizeGmailEmailInput(e.target.value))} /></div>
+              <div className="space-y-2"><Label htmlFor="create-telefono">Telefono</Label><div className="flex rounded-md border border-input bg-background"><span className="inline-flex items-center border-r border-input px-3 text-sm text-muted-foreground">{COUNTRY_CODE}</span><Input id="create-telefono" required value={form.telefono} onChange={(e) => updateForm("telefono", e.target.value)} placeholder="0000-0000" className="border-0 focus-visible:ring-0" maxLength={9} inputMode="numeric" /></div></div>
               <div className="space-y-2 md:col-span-2"><Label htmlFor="create-direccion">Direccion</Label><Input id="create-direccion" required value={form.direccion} onChange={(e) => updateForm("direccion", e.target.value)} /></div>
             </div>
             {temporaryPassword ? (
@@ -485,9 +705,9 @@ export function PartnersPageClient() {
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2"><Label htmlFor="edit-nombre">Nombre</Label><Input id="edit-nombre" required value={form.nombre} onChange={(e) => updateForm("nombre", e.target.value)} /></div>
               <div className="space-y-2"><Label htmlFor="edit-apellido">Apellido</Label><Input id="edit-apellido" required value={form.apellido} onChange={(e) => updateForm("apellido", e.target.value)} /></div>
-              <div className="space-y-2"><Label htmlFor="edit-dui">DUI</Label><Input id="edit-dui" required value={form.dui} onChange={(e) => updateForm("dui", e.target.value)} placeholder="00000000-0" /></div>
-              <div className="space-y-2"><Label htmlFor="edit-correo">Correo</Label><Input id="edit-correo" type="email" required value={form.correo} onChange={(e) => updateForm("correo", e.target.value)} /></div>
-              <div className="space-y-2"><Label htmlFor="edit-telefono">Telefono</Label><Input id="edit-telefono" required value={form.telefono} onChange={(e) => updateForm("telefono", e.target.value)} placeholder="0000-0000" /></div>
+              <div className="space-y-2"><Label htmlFor="edit-dui">DUI</Label><Input id="edit-dui" required value={form.dui} onChange={(e) => updateForm("dui", e.target.value)} placeholder="00000000-0" maxLength={10} inputMode="numeric" /></div>
+              <div className="space-y-2"><Label htmlFor="edit-correo">Correo</Label><Input id="edit-correo" type="text" inputMode="email" required value={form.correo} onChange={(e) => updateForm("correo", e.target.value)} /></div>
+              <div className="space-y-2"><Label htmlFor="edit-telefono">Telefono</Label><div className="flex rounded-md border border-input bg-background"><span className="inline-flex items-center border-r border-input px-3 text-sm text-muted-foreground">{COUNTRY_CODE}</span><Input id="edit-telefono" required value={form.telefono} onChange={(e) => updateForm("telefono", e.target.value)} placeholder="0000-0000" className="border-0 focus-visible:ring-0" maxLength={9} inputMode="numeric" /></div></div>
               <div className="space-y-2 md:col-span-2"><Label htmlFor="edit-direccion">Direccion</Label><Input id="edit-direccion" required value={form.direccion} onChange={(e) => updateForm("direccion", e.target.value)} /></div>
               <div className="space-y-2 md:col-span-2">
                 <Label htmlFor="edit-estado">Estado</Label>
@@ -528,6 +748,13 @@ export function PartnersPageClient() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <PartnerDocumentsModal
+        isOpen={documentsModalOpen}
+        onOpenChange={setDocumentsModalOpen}
+        partnerId={selectedUser?.id ?? ""}
+        partnerName={selectedUser ? `${selectedUser.nombre} ${selectedUser.apellido}` : ""}
+      />
     </div>
   );
 }

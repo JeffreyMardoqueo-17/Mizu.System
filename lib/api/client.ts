@@ -89,8 +89,15 @@ class ApiClient {
 
         const problemTitle = typeof errorData?.title === 'string' ? errorData.title : undefined;
         const problemDetail = typeof errorData?.detail === 'string' ? errorData.detail : undefined;
+        const errorCode = errorData.code || 'UNKNOWN_ERROR';
+
+        if (typeof window !== 'undefined' && (response.status === 401 || errorCode === 'DIRECTIVA_NOT_ACTIVE')) {
+          localStorage.removeItem('mizu_user_info');
+          window.dispatchEvent(new Event('mizu-auth-storage-change'));
+        }
+
         throw new ApiClientError({
-          code: errorData.code || 'UNKNOWN_ERROR',
+          code: errorCode,
           message: errorData.message || problemDetail || problemTitle || 'An error occurred',
           details: errorData.details,
           statusCode: response.status,
